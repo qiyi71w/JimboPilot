@@ -38,13 +38,17 @@ local function cardView(card, shop, held)
 end
 
 scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed)
+scene.consume = assert(SMODS.load_file('consume.lua'))(cardView,revealed)
 
 -- Record only accepted cards, in the game's submission order. Neither a
 -- suggestion nor selection alone establishes a play. Never retain card refs
 -- in history: a concealed discard must stay unknown even after it returns.
 local observed, submissions, concealed
 function scene.track(log)
-    if submissions ~= log then submissions, concealed = log, nil end
+    if submissions ~= log then
+        submissions, concealed = log, nil
+        scene.consume.track(log)
+    end
     if not concealed then return end
     for card,index in pairs(concealed) do
         if card.area == G.play and card.states.visible and revealed(card) and card.VT.w > 0 then
@@ -97,7 +101,7 @@ local function copySubmissions(log)
             for key,value in pairs(face) do card[key] = value end
             cards[j] = card
         end
-        copy[i] = {kind=entry.kind,round=entry.round,cards=cards}
+        copy[i] = {kind=entry.kind,round=entry.round,cards=cards,key=entry.key}
     end
     return copy
 end
@@ -118,7 +122,9 @@ end
 
 local highlight = Card.highlight
 function Card:highlight(value)
-    if observed and observed.faces and observed.faces[self] and (not not self.highlighted) ~= (not not value) then
+    if observed and (observed.faces and observed.faces[self] or observed.uses and observed.uses[self]
+        or observed.useItem and self.area==G.hand)
+        and (not not self.highlighted) ~= (not not value) then
         observed.started = true
     end
     return highlight(self,value)
@@ -191,6 +197,7 @@ function scene.capture(phase)
         end
     end
     if phase == 'hand' then scene.hand.capture(point) end
+    scene.consume.capture(point)
     observed = point
     return point
 end
@@ -206,13 +213,15 @@ function scene.current(point)
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
         if name == 'hand' and point.faces then
             if not scene.hand.current(point,area) then return false end
+        elseif name == 'consumeables' and point.useItem then
+            if not scene.consume.inventory(point,area,list) then return false end
         else
             for i,card in ipairs(list) do
                 if area.cards[i] ~= card or card.area ~= area or point.members[card] ~= revealed(card) then return false end
             end
         end
     end
-    return true
+    return scene.consume.current(point)
 end
 
 function scene.ready(phase)
@@ -286,6 +295,7 @@ function scene.view(point,history)
     elseif point.phase == 'pack' then
         view.actions, view.choices = {'pick','pass'}, g.pack_choices
     end
+    scene.consume.view(point,view)
     return view
 end
 

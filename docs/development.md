@@ -119,3 +119,19 @@ run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" X-X-24
 - E：胜利已确定但结果浮层尚未打开时，用游戏的 Escape 回调打开和退出普通菜单。检查 `timing` 中暂停、恢复仍为 4×，实际胜利后才恢复原速。
 - V：比较器负对照。第 8 步仅在查询可用目标期间禁用第一张兑换券，余额、价格和库存保持不变。对比同版 M 原生轨迹应退出 1，首差是 `boundary|8|cash` 少了 `redeem1`。其他可用性按区域和槽位与对应 `area`、`card` 身份记录一起核对；出牌、弃牌可选择与当前能否提交分开记录。
 - X：原值 2×，窗口切档与恢复；在补牌和计分中登记、取消，检查非法请求。重开后再带着覆盖保存并退出。`X_RUN` 选择该次隔离运行名。重启复查原值；重开全轨迹和设置恢复分别判断。
+
+## 库存消耗牌
+
+当 `actions` 包含 `use` 时，`areas.consumeables.cards` 中可以使用的牌带有 `use` 规则。`area='hand'` 表示需要手牌，`min`、`max` 为当前允许选中的张数范围，注意 `forced` 及 `editionless` 限制；`area='none'` 时两者均为 0。`remove` 区分永久移除所选牌、随机手牌及其他可移除的小丑牌。例：`{kind='use', item=1, cards={1,2}}` 指向本次请求中的第一张库存牌及前两张手牌。无需选择时省略 `cards` 或传空表。`submissions` 的 `use` 记录仅含本次观察期间实际耗用的库存牌 `key`、回合与使用前可见的目标牌。见[使用指引](features/consumables.md)。
+
+```sh
+run Y-MS1-24 Y-MH1-24 Y-MM1-24
+run Y-AS1-24 Y-AH1-24 Y-AM1-24 Y-GS1-24
+for sample in 1-24 4-24 4-12; do
+    run Y-RS"$sample" Y-RH"$sample" Y-RM"$sample" Y-RH"$sample"
+done
+```
+
+使用默认种子。第二个字母 S、H、M 分别为太阳、倒吊人、隐者。以 M 开头的用例走窗口手选，A 由窗口授权单步，R 在授权与派发间停放本地任务，分别检查窗口急停、到期旧任务、最后复核后先停、重新授权、锁定、原生接受后再停。G 检查非法参数、隐藏牌面配对、暂时禁点、控件替换、离区重现和同名牌换位。
+
+核对 `evidence/timing` 中的 `initial`、`dispatch`、`native in/out`、`settled` 和 `player`，手动与单步的首次及结算后 `request*.json` 应分别一致。仅授权的两张牌变红桃或从牌组移除，隐者使余额从 4 变为 8；每次只耗用一张，下一次手选应命中。核对隔离档案截图 `wrong`、`partial`、`ready`、`full`、`hidden`、`waiting`、`stopped` 和 `settled` 中的按钮与警示。

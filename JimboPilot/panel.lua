@@ -112,6 +112,16 @@ local function decision(plan,label)
             local waiting=status=='等待就绪' or status=='等待建议'
             text(status,16,83,180,17,waiting and grey or gold)
         end
+    elseif plan.kind=='use' then
+        local n=#plan.targets
+        local prompt,color='点使用',mint
+        if not plan.ready then prompt,color='等待就绪',gold
+        elseif plan.cancel then prompt,color='取消误选',red
+        elseif plan.pick==plan.item then prompt,color='选消耗牌',grey
+        elseif plan.pick then prompt,color='还差 '..(n-plan.selected)..' 张',grey end
+        text(plan.label,16,83,82,17,paper,true)
+        text(prompt,100,83,65,16,color)
+        if n>0 then text(plan.selected..'/'..n,166,83,30,16,plan.selected==n and mint or grey) end
     elseif not plan.targets then
         text(plan.label,16,83,180,19,paper,true)
     else
@@ -201,6 +211,13 @@ end
 local pages=setmetatable({},{__mode='k'})
 local function details(plan)
     local d=plan and plan.details
+    if not d and plan and plan.kind=='use' then
+        local nextStep=not plan.ready and '等待就绪' or plan.cancel and '取消多选的手牌'
+            or plan.pick==plan.item and '选择库存中的消耗牌' or plan.pick and '继续选择手牌' or '点击使用按钮'
+        text(nextStep,12,197,188,17)
+        if plan.warning then text(plan.warning,12,222,188,16,gold) end
+        return
+    end
     if not d then
         local step=plan and (not plan.ready and '等待就绪' or plan.cancel and '取消红叉标出的牌'
             or plan.pick and '选择金框标出的牌' or plan.targets and '点击'..plan.label..'按钮' or '点击金框中的按钮')
@@ -245,6 +262,14 @@ function panel.draw(plan,held)
     hover,down=panel.hit(love.mouse.getPosition()),held
     used=0
     local x,y,s=position()
+    if plan and plan.kind=='use' and plan.warning and (not hidden or guide.visible) then
+        local w,h=g.getDimensions()
+        local u=layout.unit()
+        g.push(); g.translate(w*.56,h*.37); g.scale(u)
+        box(-160,-18,320,36,well)
+        text(plan.warning,-154,0,308,21,gold)
+        g.pop()
+    end
     g.translate(x,y); g.scale(s)
     if not guide.enabled or hidden then
         button(guide.enabled and 'restore' or 'toggle',guide.enabled and '显示面板' or '开启助手',0,0,110,blue)

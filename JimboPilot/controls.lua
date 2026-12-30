@@ -19,7 +19,7 @@ local function project(node)
     return x,y,w,w*node.VT.h/node.VT.w,math.atan2(ay-y,ax-x)
 end
 
-local function mark(node,scale,color,neighbor)
+local function mark(node,scale,color,neighbor,anchor)
     if node.REMOVED or not node.states.visible or node.VT.w<=0 then return end
     local x,y,w,h,r = project(node)
     w,h = w+5*scale,h+5*scale
@@ -36,8 +36,12 @@ local function mark(node,scale,color,neighbor)
     g.setColor(color); g.setLineWidth((color==mint and 2 or 3)*scale)
     g.rectangle('line',-w/2,-h/2,w,h,7*scale)
     g.pop()
-    g.push(); g.translate(x,y-h/2-13*scale); g.scale(scale)
+    g.push()
+    if anchor=='right' then g.translate(x+w/2+13*scale,y); g.rotate(math.pi/2)
+    else g.translate(x,y+(anchor=='bottom' and 1 or -1)*(h/2+13*scale)) end
+    g.scale(scale)
     if color==gold then
+        if anchor=='bottom' then g.scale(1,-1) end
         g.setColor(base); g.polygon('fill',-11,-6,11,-6,0,6)
         g.setColor(color); g.polygon('fill',-7,-4,7,-4,0,3)
     else
@@ -50,13 +54,14 @@ local function mark(node,scale,color,neighbor)
 end
 
 local function markers(plan,scale)
+    if plan.kind=='use' then mark(plan.item,scale,plan.item.highlighted and mint or gold,nil,'bottom') end
     if plan.targets then
         for i,card in ipairs(G.hand.cards) do
             local color = colors[plan.marks[card]]
             if color then mark(card,scale,color,G.hand.cards[i+1]) end
         end
     end
-    if plan.node then mark(plan.node,scale,gold) end
+    if plan.node then mark(plan.node,scale,gold,nil,plan.kind=='use' and 'right') end
 end
 
 local draw = love.draw

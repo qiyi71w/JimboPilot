@@ -76,12 +76,16 @@ local function receive(token, result)
     local a = result.action
     if a == nil then return clear('暂无建议') end
     if type(a) ~= 'table' then return clear('建议不可用') end
-    if point.phase == 'hand' then
+    if a.kind=='use' then
+        action = scene.consume.bind(point,a)
+        if not action then return clear('建议不可用') end
+    elseif point.phase == 'hand' then
         action = scene.hand.bind(point,a)
         if not action then return clear('建议不可用') end
     elseif point.phase == 'blind' and a.blind == point.blind and (a.kind=='select' or a.kind=='skip') and point[a.kind] then
         action = {kind=a.kind, node=point[a.kind], label=(a.kind=='select' and '选择' or '跳过')..point.name}
     else return clear('建议不可用') end
+    point.useItem = action.kind=='use' and action.item or nil
     if action.kind~='discard' then action.details=details(result.details) end
     guidance.elapsed = love.timer.getTime()-token.start
     guidance.status = '等待就绪'
@@ -123,8 +127,9 @@ end
 
 local function check()
     local ready = not not scene.ready(point.phase)
-    if action and point.phase == 'hand' then
-        local reason = scene.hand.refresh(action,ready)
+    if action and (action.kind=='use' or point.phase == 'hand') then
+        local handler = action.kind=='use' and scene.consume or scene.hand
+        local reason = handler.refresh(action,ready)
         if reason then clear(reason); return end
         guidance.status = action.ready and action.label or '等待就绪'
         return action
