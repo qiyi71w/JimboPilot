@@ -181,21 +181,38 @@ local function failures(req,select)
     req=analyze()
     assert(reply(req,'skip','Small') and reply(req,'select','Small',3))
     assert(not reply(req,'skip','Small',2) and not reply(req,'skip','Small',3) and pilot.target()==select)
+    local live,elapsed=assert(pilot.plan()),assert(pilot.elapsed)
+    local function locked(label)
+        assert(not pilot.plan() and not pilot.target() and pilot.status=='等待就绪')
+        assert(pilot.waitingLabel()==live.label and pilot.elapsed==elapsed)
+        note('display only',live.label,elapsed,#requests)
+        shot(label)
+    end
     G.CONTROLLER.locks.test=true
-    frames(5); assert(not pilot.target() and pilot.status=='等待就绪')
-    shot('locked')
+    frames(5); locked('locked')
+    input('compact',1232,234); locked('locked-compact')
     G.CONTROLLER.locks.test=nil
     wait('unlocked',function() return pilot.target()==select end)
-    shot('revalidated')
+    assert(pilot.plan()==live and pilot.elapsed==elapsed and not pilot.waitingLabel())
+    shot('revalidated-compact')
+    input('expand',1232,234); shot('revalidated')
     local skip=G.blind_select_opts.small:get_UIE_by_ID('tag_Small').children[2]
+    G.CONTROLLER.locks.test=true
+    frames(5)
     skip.config.button='select_blind'
-    frames(2); assert(not pilot.target() and pilot.status=='目标不唯一')
+    assert(not pilot.plan() and not pilot.waitingLabel() and not pilot.target())
+    shot('ambiguous-locked')
+    G.CONTROLLER.locks.test=nil
+    wait('ambiguous after unlock',function() return pilot.status=='目标不唯一' end)
+    assert(not pilot.target() and pilot.status=='目标不唯一')
+    assert(not pilot.waitingLabel() and not pilot.elapsed)
     shot('ambiguous'); skip.config.button='skip_blind'
     frames(4); assert(not pilot.target() and not reply(req,'select','Small',4))
     req=analyze()
     assert(reply(req,'select','Small') and pilot.target()==select)
     select.config.button=nil
     frames(2); assert(not pilot.target() and pilot.status=='选择按钮已失效')
+    assert(not pilot.waitingLabel() and not pilot.elapsed)
     shot('missing'); select.config.button='select_blind'
     frames(4); assert(not pilot.target() and not reply(req,'select','Small',2))
     return analyze()
@@ -401,7 +418,7 @@ local function run()
     end
     local req=nextRequest(0,'blind')
     assert(req.view.blind=='Small' and pilot.enabled)
-    if mode=='A' or mode=='I' or mode=='IR' then
+    if mode=='A' or mode=='I' or mode=='IR' or mode=='F' then
         return assert(loadfile(os.getenv('HOME')..'/probe/panel.lua'))(mode,requests,nextRequest,input,center,wait,frames,shot,note,select)
     end
     if mode=='P' then return lifecycle(req,select) end

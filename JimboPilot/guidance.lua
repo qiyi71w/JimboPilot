@@ -135,6 +135,14 @@ function guidance.plan()
     retire()
 end
 
+-- A temporarily unavailable button is not a plan. The panel can keep its
+-- caption without retaining the button or a previously actionable plan.
+function guidance.waitingLabel()
+    if action and guidance.status=='等待就绪' and current() and not scene.validate(point) then
+        return action.label
+    end
+end
+
 function guidance.target()
     local plan = guidance.plan()
     return plan and plan.node

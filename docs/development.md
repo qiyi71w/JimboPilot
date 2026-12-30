@@ -23,6 +23,8 @@
 
 `reply` 返回是否收下结果，不代表游戏已接受操作。`guidance.target()` 复核就绪和身份，仅返回可画框的当前按钮；等待或失效时返回 `nil`。`analyze()` 丢弃旧请求，下次就绪后重读。`toggle()` 改变启停状态；关闭时取消切档并请求恢复，`speed.request(1)` 与 `speed.request(4)` 均拒绝。建议、真实目标和玩家授权是不同的概念，建议源不能派发动作。
 
+选盲按钮暂时被锁时，`plan()` 和 `target()` 都返回 `nil`，面板仍可读 `waitingLabel()` 的动作名与本次请求的 `elapsed`。文字只用于显示；解锁后必须重新检查当前目标。
+
 ### 决策详情
 
 `reply` 的结果可带 `details`。`score` 是评分，`simulations` 是非负整数推演次数，`seconds` 是非负推演秒数，`change` 说明建议变化。`candidates` 按来源顺序列出 `{name=名称, score=可选评分}`。数值须有限，名称与变化说明须为非空单行 UTF-8 文本，最多 256 字节。无效字段跳过；无名称的候选不显示。只传玩家可见的内容，不把评分解释为胜率。
@@ -86,12 +88,14 @@ run B-HB-24
 ### 面板和窗口输入
 
 ```sh
-run B-A-24 B-I-24
+run B-A-24 B-I-24 B-F-24
 # I_RUN 为上一步 B-I-24 输出的隔离目录名。
 run --restart "$RUNS/$I_RUN/.local/share/love/Balatro/settings.jkr" B-IR-24
 ```
 
 - A：核对 `details`、`candidates` 的分页、长名称、评分和无效字段，下一版弃牌建议在 `revised` 不再显示旧候选。检查 `partial`、`wrong`、`ready` 和 `reanalyzed`。将指针悬停在牌上，点击空白，面板内右键、调速、拖过手牌、隐藏与呼出。`timing` 的 `blank room` 和 `panel isolated` 应指向同一次原生按下，已选两张不变，牌桌右键再正常清除选择。
+- F：另需 `xwininfo`。在标题上按下鼠标，分别打开游戏菜单和将焦点移到私有显示的根窗口，松开后返回。检查 `menu-returned`、`blur-returned` 和 `timing`，面板手势不传入牌桌；两次恢复后的下一次手选各产生一次按下、释放和选牌。
+- 另跑 `B-G-24`，对照 `locked`、`locked-compact` 和两张 `revalidated` 截图。等待时保留同一动作和耗时，移除金框；解锁后重新指向原按钮，歧义或失效时清掉建议。
 - I：第八底注，五张小丑牌、两张消耗牌和五张出牌目标。对照 `inventory`、`consumable` 与移走面板后的 `uncovered`。分别隐藏精简计时和完整战绩，滚轮放大至 110%，拖至右下角锁定，尝试移动及缩放。在 1280×720、1024×768、1600×900 间切换，检查 `locked`、`narrow`、`hidden-narrow`、`restored-narrow`、`large`、`returned`。
 - IR：仅复制游戏设置和独立偏好。核对 `restart`、`restart-narrow`、`restart-full` 的位置、锁、大小与两组字段。点隐藏指引和复位，检查 `reset` 位置、100% 和解锁状态，再显示指引、收起并手选盲注。不能恢复上次的目标。
 

@@ -42,6 +42,47 @@ end
 shot('waiting')
 selectBlind()
 local cards=G.hand.cards
+if mode=='F' then
+    local plan=hand('play',{1,2},1)
+    local presses,releases,clicks,loss,back=0,0,0,false,false
+    local press,release,click,focus=Controller.L_cursor_press,Controller.L_cursor_release,Card.click,love.focus
+    function Controller:L_cursor_press(...)
+        presses=presses+1
+        return press(self,...)
+    end
+    function Controller:L_cursor_release(...)
+        releases=releases+1
+        return release(self,...)
+    end
+    function Card:click(...)
+        if self.area==G.hand then clicks=clicks+1 end
+        return click(self,...)
+    end
+    function love.focus(inGame,...)
+        note('focus',inGame,love.mouse.isDown(1))
+        if not inGame then loss=true elseif loss then back=true end
+        if focus then return focus(inGame,...) end
+    end
+    for i,event in ipairs({'menu','blur'}) do
+        input(event,1110,234,nil,event)
+        if event=='menu' then
+            assert(G.OVERLAY_MENU and G.SETTINGS.paused); shot('menu')
+            shortcut('Escape')
+        else assert(loss and back and love.window.hasFocus()) end
+        wait('resume '..event,function() return speed.ready() end)
+        frames(8)
+        note('resumed',event,presses,releases,clicks,#G.hand.highlighted)
+        assert(guide.plan()==plan and not G.CONTROLLER.dragging.target and not G.CONTROLLER.is_cursor_down)
+        assert(presses==i-1 and releases==i-1 and clicks==i-1 and #G.hand.highlighted==i-1)
+        hover(cards[i]); shot(event..'-returned')
+        input('card',center(cards[i])); frames(8)
+        note('after '..event,presses,releases,clicks,#G.hand.highlighted)
+        assert(presses==i and releases==i and clicks==i and cards[i].highlighted and #G.hand.highlighted==i)
+        shot(event..'-selected')
+    end
+    assert(guide.target()==G.buttons:get_UIE_by_ID('play_button') and #requests==2)
+    return
+end
 if mode=='I' then
     assert(#G.jokers.cards==5 and #G.consumeables.cards==2 and G.GAME.round_resets.ante==8)
     local plan=hand('play',{1,2,3,4,5},1)

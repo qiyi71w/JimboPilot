@@ -101,12 +101,17 @@ local function button(id,str,x,y,w,tint,disabled)
     return face,y
 end
 
-local function decision(plan)
+local function decision(plan,label)
     box(10,64,192,38,well)
     if not plan then
         local status=guide.status or '等待就绪'
-        local waiting=status=='等待就绪' or status=='等待建议'
-        text(status,16,83,180,17,waiting and grey or gold)
+        if label then
+            text(label,16,83,100,19,paper,true)
+            text(status,120,83,76,16,gold)
+        else
+            local waiting=status=='等待就绪' or status=='等待建议'
+            text(status,16,83,180,17,waiting and grey or gold)
+        end
     elseif not plan.targets then
         text(plan.label,16,83,180,19,paper,true)
     else
@@ -126,7 +131,7 @@ local function decision(plan)
     end
 end
 
-local function summary(plan)
+local function summary(plan,label)
     local view=full and 2 or 1
     local game=G.GAME
     text('手动',13,52,36,16,grey,true)
@@ -135,12 +140,12 @@ local function summary(plan)
         local seconds=math.floor(love.timer.getTime()-starts[game])
         text(('%02d:%02d'):format(math.floor(seconds/60),seconds%60),142,52,58,17)
     end
-    decision(plan)
+    decision(plan,label)
     if guide.saveFailed or layout.failed then text('设置未保存',12,118,188,16,gold)
     elseif shown(view,4) then text('战绩   暂不可用',12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
-    elseif shown(view,3) and plan and guide.elapsed then
+    elseif shown(view,3) and (plan or label) and guide.elapsed then
         text(('耗时 %.2f 秒'):format(guide.elapsed),12,141,90,16,grey)
     end
     if shown(view,5) then
@@ -236,6 +241,7 @@ end
 
 function panel.draw(plan,held)
     if not starts[G.GAME] then starts[G.GAME]=love.timer.getTime() end
+    local label=not plan and guide.waitingLabel()
     hover,down=panel.hit(love.mouse.getPosition()),held
     used=0
     local x,y,s=position()
@@ -245,7 +251,7 @@ function panel.draw(plan,held)
         if guide.enabled and guide.visible then
             area('body',-86,-44,192,38)
             g.translate(-96,-108)
-            decision(plan)
+            decision(plan,label)
         elseif guide.saveFailed then text('设置未保存',0,47,110,16,gold) end
         return
     end
@@ -257,7 +263,7 @@ function panel.draw(plan,held)
     for i=0,2 do g.rectangle('fill',13+3*i,15+4*i,21-i*6,3) end
     text('JimboPilot',40,21,98,21,paper,true)
     button('expand',full and '收起' or '展开',146,9,56,blue)
-    summary(plan)
+    summary(plan,label)
     if full then
         if page=='controls' then controls()
         elseif page=='fields' then fieldSettings()

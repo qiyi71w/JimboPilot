@@ -34,6 +34,13 @@ def window_input(home, event, number, env):
     table = event['choice'] in ('blind', 'card', 'discard') or 'action' in event
     if event.get('action') == 'key':
         args = ['keydown', event['choice'], 'sleep', str(event['hold']), 'keyup', event['choice']]
+    elif event.get('action') in ('menu', 'blur'):
+        args = ['mousemove', '--window', window, str(x), str(y), 'sleep', '.20', 'mousedown', '1', 'sleep', '.35']
+        if event['action'] == 'menu':
+            args += ['key', 'Escape', 'sleep', '.55', 'mouseup', '1']
+        else:
+            screen = sp.check_output(['xwininfo', '-root'], env=env, text=True).split('Window id: ')[1].split()[0]
+            args += ['windowfocus', screen, 'sleep', '.55', 'mouseup', '1', 'sleep', '.20', 'windowfocus', window]
     elif event.get('action') == 'hover':
         args = ['mousemove', '--window', window, str(x), str(y), 'sleep', '.55']
     else:
