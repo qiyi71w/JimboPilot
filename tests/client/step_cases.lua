@@ -1,7 +1,12 @@
+local ctx=...
+local gate,req,rate=ctx.gate,ctx.req,ctx.rate
+local authorize,refresh,reply=ctx.authorize,ctx.refresh,ctx.reply
+local input,click,wait,frames=ctx.input,ctx.click,ctx.wait,ctx.frames
+local shot,note=ctx.shot,ctx.note
 local step,speed,guide=JimboPilot.step,JimboPilot.speed,JimboPilot.guidance
 local cases={}
 local now=love.timer.getTime
-local function stopped(gate,stale,reply,req)
+local function stopped(stale)
     gate.hold=nil
     gate.release(stale)
     assert(not reply(req,'play',98))
@@ -9,14 +14,14 @@ local function stopped(gate,stale,reply,req)
     assert(G.GAME.current_round.hands_left==4 and G.GAME.current_round.discards_left==4 and G.GAME.chips==0)
 end
 
-function cases.Race(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply,rate)
+function cases.Race()
     local h=G.hand.cards
     local a,b=h[1],h[2]
     note('B3')
     local old=authorize(3)
     assert(a.highlighted and b.highlighted and guide.target())
     input('right',a)
-    stopped(gate,old,reply,req)
+    stopped(old)
     assert(#G.hand.highlighted==0 and guide.plan().pick==a)
     shot('right')
     assert(speed.request(rate))
@@ -36,7 +41,7 @@ function cases.Race(gate,authorize,refresh,req,input,click,wait,frames,shot,note
     assert(step.status=='单步执行' and gate.sent==0)
     gate.before,gate.hold=true,nil
     wait('before hit',function() return not gate.before end)
-    stopped(gate,old,reply,req)
+    stopped(old)
     assert(a.highlighted and b.highlighted and guide.target())
     note('Erenew')
     assert(speed.request(rate))
@@ -65,7 +70,7 @@ function cases.Race(gate,authorize,refresh,req,input,click,wait,frames,shot,note
     return true
 end
 
-function cases.Cuts(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply,rate)
+function cases.Cuts()
     local h=G.hand.cards
     local a,w,x=h[1],h[5],h[6]
     for n=0,2 do
@@ -73,7 +78,7 @@ function cases.Cuts(gate,authorize,refresh,req,input,click,wait,frames,shot,note
         assert(speed.request(rate))
         local old=authorize(n)
         if n==0 then input('right',w) else input(n==1 and 'tap' or 'click',x) end
-        stopped(gate,old,reply,req)
+        stopped(old)
         if n==1 then assert(gate.tap,'missed same-pump tap') end
         assert(#G.hand.highlighted==n and (n==0 or x.highlighted) and (n~=2 or a.highlighted))
         shot('cut'..n)
@@ -85,7 +90,7 @@ function cases.Cuts(gate,authorize,refresh,req,input,click,wait,frames,shot,note
     local c=h[4]
     local old=authorize(2)
     input('drag',c,h[7])
-    stopped(gate,old,reply,req)
+    stopped(old)
     note('moved',c.ID,c.rank)
     assert(c.rank~=4 and a.highlighted and #G.hand.highlighted==1)
     shot('dragged')
@@ -102,7 +107,7 @@ function cases.Cuts(gate,authorize,refresh,req,input,click,wait,frames,shot,note
     end
     click(w)
     old=authorize(2)
-    input('key','F10'); stopped(gate,old,reply,req)
+    input('key','F10'); stopped(old)
     assert(#G.hand.highlighted==1 and a.highlighted)
     click(a)
     for _,selected in ipairs({false,true}) do
@@ -110,13 +115,13 @@ function cases.Cuts(gate,authorize,refresh,req,input,click,wait,frames,shot,note
         old=authorize(0)
         note('right takeover',selected and 'room with selection' or 'card without selection')
         if selected then input('right',550,248) else input('right',a) end
-        stopped(gate,old,reply,req)
+        stopped(old)
         assert(#G.hand.highlighted==0 and gate.sent==0)
     end
     click(w)
 end
 
-function cases.Gestures(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply)
+function cases.Gestures()
     local h=G.hand.cards
     local a,b,w=h[1],h[2],h[5]
     for _,kind in ipairs({'click','drag','right'}) do
@@ -125,7 +130,7 @@ function cases.Gestures(gate,authorize,refresh,req,input,click,wait,frames,shot,
             local moved=h[4]
             note('gesture',kind,n,moved.ID)
             input(kind,moved,h[7])
-            stopped(gate,old,reply,req)
+            stopped(old)
             if kind=='right' then assert(#G.hand.highlighted==0)
             else
                 assert((n==0 and w.highlighted) or (n==3 and a.highlighted and b.highlighted))
@@ -140,7 +145,7 @@ function cases.Gestures(gate,authorize,refresh,req,input,click,wait,frames,shot,
     click(w); assert(gate.accepted==0)
 end
 
-function cases.Guard(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply)
+function cases.Guard()
     local h=G.hand.cards
     local old=authorize(3)
     local button=assert(guide.target())
@@ -151,7 +156,7 @@ function cases.Guard(gate,authorize,refresh,req,input,click,wait,frames,shot,not
         step.wake(old)
         assert(not guide.plan() and step.status=='已停止')
         restore()
-        stopped(gate,old,reply,req)
+        stopped(old)
         assert(not guide.plan() and gate.accepted==0)
         req=refresh()
         old=authorize(0)
@@ -180,7 +185,7 @@ function cases.Guard(gate,authorize,refresh,req,input,click,wait,frames,shot,not
     note('unexpected selection')
     h[6]:click()
     gate.hold=nil; step.wake(old)
-    stopped(gate,old,reply,req)
+    stopped(old)
     assert(guide.plan().extra==1)
     click(h[6]); click(h[5])
     assert(h[5].highlighted and guide.plan().extra==1)
@@ -202,7 +207,7 @@ function cases.Guard(gate,authorize,refresh,req,input,click,wait,frames,shot,not
     click(h[7]); assert(gate.accepted==0)
 end
 
-function cases.Pause(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply)
+function cases.Pause()
     local h=G.hand.cards
     local old=authorize(0)
     input('hover',h[2]); input('click',550,248)
@@ -233,7 +238,7 @@ function cases.Pause(gate,authorize,refresh,req,input,click,wait,frames,shot,not
         h[6]:click()
     end
     input('focus'); assert(gate.losses==losses+2)
-    stopped(gate,old,reply,req)
+    stopped(old)
     assert(h[6].highlighted and gate.sent==2)
     click(h[6])
     old=authorize(0)
@@ -261,7 +266,7 @@ local function find(node,name)
         if target then return target end
     end
 end
-function cases.Exit(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply)
+function cases.Exit()
     local run=G.GAME
     local old=authorize(2)
     input('key','r',1.5)
@@ -282,7 +287,7 @@ function cases.Exit(gate,authorize,refresh,req,input,click,wait,frames,shot,note
     shot('main')
 end
 
-function cases.Reply(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply)
+function cases.Reply()
     local old=authorize(3)
     local button=assert(guide.target())
     local callback=button.config.button
@@ -291,12 +296,12 @@ function cases.Reply(gate,authorize,refresh,req,input,click,wait,frames,shot,not
     assert(not reply(req,'play',2))
     button.config.button=callback
     assert(not guide.plan() and step.status=='已停止')
-    stopped(gate,old,reply,req)
+    stopped(old)
     refresh(); authorize()
     return true
 end
 
-function cases.Early(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply)
+function cases.Early()
     local old=authorize(0)
     local button=G.buttons:get_UIE_by_ID('play_button')
     local other=G.buttons:get_UIE_by_ID('discard_button')
@@ -305,13 +310,13 @@ function cases.Early(gate,authorize,refresh,req,input,click,wait,frames,shot,not
     gate.hold=nil; step.wake(old)
     button.config,other.config=other.config,button.config
     assert(gate.sent==0 and not guide.plan())
-    stopped(gate,old,reply,req)
+    stopped(old)
     refresh()
     authorize()
     return true
 end
 
-function cases.Menu(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply)
+function cases.Menu()
     local old=authorize(0)
     local target=assert(G.HUD:get_UIE_by_ID('run_info_button'))
     local left=Controller.L_cursor_press
@@ -330,7 +335,7 @@ function cases.Menu(gate,authorize,refresh,req,input,click,wait,frames,shot,note
     return true
 end
 
-local function inflight(gate,authorize)
+local function inflight()
     authorize()
     return true
 end

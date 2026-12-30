@@ -260,8 +260,11 @@ local function run()
         input('key','F9'); assert(gate.starts==starts and not reply(req,kind,2))
         gate.hold=nil
     else
-        local cases=assert(loadfile(os.getenv('HOME')..'/probe/step_cases.lua'))()
-        if not cases[suite](gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply,rate) then return end
+        local cases=assert(loadfile(os.getenv('HOME')..'/probe/step_cases.lua'))({
+            gate=gate,req=req,rate=rate,authorize=authorize,refresh=refresh,reply=reply,
+            input=input,click=click,wait=wait,frames=frames,shot=shot,note=note,
+        })
+        if not cases[suite]() then return end
     end
     wait('accepted',function() return gate.accepted>0 end)
     local sent=gate.sends
