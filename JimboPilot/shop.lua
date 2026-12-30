@@ -1,4 +1,4 @@
-local cardView = ...
+local cardView,submitted = ...
 local executor = {}
 local kinds = {
     buy={label='购买',button='buy_from_shop',gate='can_buy'},
@@ -32,6 +32,13 @@ local function restriction(card,buy)
     end
 end
 
+local function stickers(face,card)
+    local a=card.ability
+    face.eternal,face.perishable,face.rental=a.eternal,a.perishable,a.rental
+    if a.perishable then face.perishTally=a.perish_tally end
+    if a.rental then face.rentalRate=G.GAME.rental_rate end
+end
+
 function shop.capture(point)
     point.shop, point.offers = G.shop, {}
     point.floor, point.rerollCost = G.GAME.bankrupt_at, G.GAME.current_round.reroll_cost
@@ -44,7 +51,7 @@ function shop.capture(point)
             local face = cardView(card,not held,held)
             if not face.unknown then
                 if held or name=='shop_jokers' then face.reason=restriction(card,not held) end
-                face.eternal = card.ability.eternal
+                stickers(face,card)
                 face.slots = card.ability.card_limit
                 face.extra = card.ability.extra_slots_used
             end
@@ -70,6 +77,8 @@ function shop.current(point)
         if not face.unknown then
             if face.key~=card.config.center.key or face.edition~=(card.edition and card.edition.key)
                 or face.eternal~=card.ability.eternal or face.slots~=card.ability.card_limit or face.extra~=card.ability.extra_slots_used
+                or face.perishable~=card.ability.perishable or face.perishable and face.perishTally~=card.ability.perish_tally
+                or face.rental~=card.ability.rental or face.rental and face.rentalRate~=G.GAME.rental_rate
                 or face.debuff~=not not card.debuff or face.seal~=card.seal then return false end
             if face.key~='m_stone' and card.base and (face.rank~=card.base.value or face.suit~=card.base.suit) then return false end
         end
@@ -89,7 +98,8 @@ function shop.view(point,view)
         for i,card in ipairs(list) do
             local item,face = view.areas[name].cards[i],point.offers[card]
             if not face.unknown then
-                item.blocked,item.eternal = face.reason,face.eternal
+                item.blocked = face.reason
+                stickers(item,card)
                 if name=='shop_jokers' then
                     item.canBuy = not face.reason
                     buy = buy or item.canBuy
@@ -126,6 +136,9 @@ function shop.bind(point,a)
         if not card or not point.members[card] then return nil,'目标不可用' end
         local face = point.offers[card]
         action.card, action.price = card,buy and face.cost or face.sell
+        if not buy then action.inventory=list.area end
+        if face.perishable then action.terms='易腐 '..face.perishTally..' 轮' end
+        if face.rental then action.terms=(action.terms and action.terms..'  ' or '')..'每轮租金 $'..face.rentalRate end
         action.label = action.buttonLabel..nameOf(card)..(buy and ' $' or ' +$')..action.price
         if face.reason then return nil,action.label..' '..face.reason end
     elseif kind=='reroll' then
@@ -205,11 +218,18 @@ end
 
 function executor.begin(action)
     local selected={}
+    if action.inventory then
+        selected.order={}
+        for i,card in ipairs(action.inventory.cards) do selected.order[i]=card end
+    end
     for card in pairs(action.shop.members) do selected[card]=not not card.highlighted end
     return selected
 end
 
 function executor.matches(selected,action)
+    if selected.order then
+        for i,card in ipairs(selected.order) do if action.inventory.cards[i]~=card then return false end end
+    end
     for _,list in pairs(action.shop.areas) do
         local count=0
         for _,card in ipairs(list) do
@@ -224,53 +244,117 @@ function executor.matches(selected,action)
     return true
 end
 
-local function contains(area,target)
+function shop.contains(area,target)
     for _,card in ipairs(area.cards) do if card==target then return true end end
     return false
 end
 
+-- Observe the same native boundary for a player click and a single step.
+-- Keep native references only in the outstanding proof, never in the log.
+local log,pending
+function shop.track(entries)
+    if log~=entries then log,pending=entries,nil end
+    if pending and pending.confirm() then
+        log[#log+1]=pending.entry
+        pending=nil
+    end
+end
+
+function shop.transactions(entries)
+    local copy={}
+    for i,entry in ipairs(entries) do
+        local item={kind=entry.kind,round=entry.round,ante=entry.ante,price=entry.price,area=entry.area}
+        if entry.card then
+            item.card={}
+            for k,v in pairs(entry.card) do item.card[k]=v end
+        end
+        copy[i]=item
+    end
+    return copy
+end
+
+local function proof(kind,card,price)
+    local game=G.GAME
+    local scores=game.round_scores
+    local after=game.dollars+(kind=='sell' and price or -price)
+    if kind=='buy' then
+        local area,count=destination(card),scores.cards_purchased.amt+1
+        return function()
+            return card.area==area and shop.contains(area,card) and scores.cards_purchased.amt==count and game.dollars==after
+        end
+    elseif kind=='sell' then
+        local old=card.area
+        return function() return game.dollars==after and card.area~=old and not shop.contains(old,card) end
+    elseif kind=='reroll' then
+        local count,area,stock=scores.times_rerolled.amt+1,G.shop_jokers,{}
+        for i,item in ipairs(area.cards) do stock[i]=item end
+        return function()
+            if scores.times_rerolled.amt~=count or game.dollars~=after then return false end
+            if G.shop_jokers~=area or #area.cards~=game.shop.joker_max then return false end
+            for _,item in ipairs(stock) do if item.area==area or shop.contains(area,item) then return false end end
+            return true
+        end
+    end
+    local old=G.shop
+    return function() return not G.shop and old.REMOVED and G.STATE==G.STATES.BLIND_SELECT end
+end
+
+local function observe(kind,lock)
+    local key=kinds[kind].button
+    local native=G.FUNCS[key]
+    G.FUNCS[key]=function(e,...)
+        if not log or G.STATE~=G.STATES.SHOP or not G.shop then return native(e,...) end
+        local game,locks=G.GAME,G.CONTROLLER.locks
+        local entry={kind=kind,round=game.round,ante=game.round_resets.ante,price=0}
+        local card
+        if kind=='buy' or kind=='sell' then
+            local buy=kind=='buy'
+            card=e.config.ref_table
+            if buy then
+                if e.config.id=='buy_and_use' or card.area~=G.shop_jokers then return native(e,...) end
+                entry.area='shop_jokers'
+            elseif card.area==G.jokers then entry.area='jokers'
+            elseif card.area==G.consumeables then entry.area='consumeables'
+            else return native(e,...) end
+            entry.card=cardView(card,buy,not buy)
+            if entry.card.unknown or buy and not destination(card) then return native(e,...) end
+            stickers(entry.card,card)
+            entry.price=buy and card.cost or card.sell_cost
+        elseif kind=='reroll' then entry.price=game.current_round.reroll_cost end
+        local confirm=proof(kind,card,entry.price)
+        local result=native(e,...)
+        if result~=false and (not lock or locks[lock]) then
+            submitted()
+            pending={entry=entry,confirm=confirm,node=e}
+        end
+        return result
+    end
+end
+observe('buy')
+observe('sell','selling_card')
+observe('reroll','shop_reroll')
+observe('leave','toggle_shop')
+
+local function unconfirmed() return false end
 function executor.send(selected,action)
     local nextCard = action.cancel or action.pick
     if nextCard then
         selected[nextCard]=not selected[nextCard]
+        -- Native deselection also releases the shelf when a held card
+        -- affects buy space. Predict only this effect, not the post-click UI.
+        if action.cancel and nextCard.area.config.type=='joker'
+            and (nextCard.ability.consumeable or nextCard.ability.set=='Joker')
+            and (#G.jokers.cards>=G.jokers.config.card_limit or nextCard.edition and nextCard.edition.negative)
+            and G.shop_jokers then
+            for _,card in ipairs(G.shop_jokers.highlighted) do selected[card]=false end
+        end
         nextCard:click()
         return
     end
-    -- Dispatch retires the decision even if a stop re-enters us from the
-    -- native callback. Only the receipt below can establish its outcome.
-    action.shop.submitted = true
-    local kind,card,game = action.kind,action.card,G.GAME
-    local old = card and card.area or G.shop
-    local balance = game.dollars
-    local scores,locks = game.round_scores,G.CONTROLLER.locks
-    if kind=='buy' then
-        local area,count,after = destination(card),scores.cards_purchased.amt+1,balance-action.price
-        action.node:click()
-        -- Transfer and payment are separate native events, both after click.
-        return function()
-            return card.area==area and contains(area,card) and scores.cards_purchased.amt==count and game.dollars==after
-        end
-    elseif kind=='sell' then
-        local after = balance+action.price
-        action.node:click()
-        local accepted = locks.selling_card
-        return function()
-            return accepted and game.dollars==after and card.area~=old and not contains(old,card)
-        end
-    elseif kind=='reroll' then
-        local count,after = scores.times_rerolled.amt+1,balance-action.price
-        local stock = action.shop.areas.shop_jokers
-        action.node:click()
-        local accepted = locks.shop_reroll
-        return function()
-            if not accepted or scores.times_rerolled.amt~=count or game.dollars~=after then return false end
-            if G.shop_jokers~=stock.area or #stock.area.cards~=game.shop.joker_max then return false end
-            for _,item in ipairs(stock) do if item.area==stock.area or contains(stock.area,item) then return false end end
-            return true
-        end
-    end
+    action.shop.submitted=true
+    local previous=pending
     action.node:click()
-    local accepted = locks.toggle_shop
-    return function() return accepted and not G.shop and old.REMOVED and G.STATE==G.STATES.BLIND_SELECT end
+    if pending and previous~=pending and pending.node==action.node then return pending.confirm end
+    return unconfirmed
 end
 return shop

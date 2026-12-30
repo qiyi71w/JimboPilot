@@ -149,6 +149,7 @@ local function summary(plan,label)
     end
     decision(plan,label)
     if guide.saveFailed or layout.failed then text('设置未保存',12,118,188,16,gold)
+    elseif plan and plan.shop and plan.terms then text(plan.terms,12,118,188,16,gold)
     elseif shown(view,4) then text('战绩   暂不可用',12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)

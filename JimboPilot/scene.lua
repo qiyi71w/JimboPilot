@@ -38,13 +38,16 @@ local function cardView(card, shop, held)
 end
 
 scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed)
-scene.shop = assert(SMODS.load_file('shop.lua'))(cardView)
+local observed, submissions, concealed
+scene.shop = assert(SMODS.load_file('shop.lua'))(cardView,function()
+    if observed and observed.shop then observed.submitted = true end
+end)
 
 -- Record only accepted cards, in the game's submission order. Neither a
 -- suggestion nor selection alone establishes a play. Never retain card refs
 -- in history: a concealed discard must stay unknown even after it returns.
-local observed, submissions, concealed
 function scene.track(log)
+    if not log then scene.shop.track(nil) end
     if submissions ~= log then submissions, concealed = log, nil end
     if not concealed then return end
     for card,index in pairs(concealed) do
@@ -198,7 +201,7 @@ function scene.capture(phase)
     return point
 end
 
-function scene.current(point)
+function scene.current(point,action)
     local game, round = G.GAME, G.GAME.current_round
     if scene.phase() ~= point.phase or game.blind_on_deck ~= point.blind or point.ante ~= game.round_resets.ante
         or game.round ~= point.round or game.dollars ~= point.dollars or point.hands ~= round.hands_left
@@ -210,6 +213,14 @@ function scene.current(point)
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
         if name == 'hand' and point.faces then
             if not scene.hand.current(point,area) then return false end
+        elseif action and action.shop and action.kind=='sell' and action.inventory==area then
+            for i,card in ipairs(list) do
+                if card.area~=area or point.members[card]~=revealed(card) then return false end
+                if area.cards[i]~=card then
+                    if not scene.shop.contains(area,card) then return false end
+                    point.started=true
+                end
+            end
         else
             for i,card in ipairs(list) do
                 if area.cards[i] ~= card or card.area ~= area or point.members[card] ~= revealed(card) then return false end
@@ -245,6 +256,7 @@ function scene.view(point,history)
     -- sequence of decisions before we started observing the current run.
     view.historyScope, view.blindProgress = 'observed', {}
     view.submissions = copySubmissions(submissions)
+    view.transactions = scene.shop.transactions(history.transactions)
     for _,name in ipairs(blinds) do
         local state = r.blind_states[name]
         if state ~= 'Hide' then view.blindProgress[name] = state end

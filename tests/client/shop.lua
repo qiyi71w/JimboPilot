@@ -36,11 +36,12 @@ local function center(node)
 end
 local function input(node,y)
     local key=type(node)=='string'
-    local x=0
+    local x,tx,ty=0
+    if type(y)=='table' then tx,ty=center(y); tx=tx+16 end
     if type(node)=='table' then x,y=center(node) elseif not key then x=node end
     clicks=clicks+1
     note('window',clicks,key and node or x,y)
-    save('click'..clicks,JSON.encode({choice=key and node or 'click',x=x,y=y or 0,action=key and 'key' or 'click',
+    save('click'..clicks,JSON.encode({choice=key and node or 'click',x=x,y=y or 0,action=tx and 'drag' or key and 'key' or 'click',toX=tx,toY=ty,
         step=true,hold=.07,DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
     wait('done '..clicks,function()
         local f=io.open(dir..'done'..clicks)
@@ -205,7 +206,7 @@ local function enter()
             G.GAME.joker_rate,G.GAME.tarot_rate,G.GAME.planet_rate,G.GAME.playing_card_rate=0,0,0,10
         elseif suite=='Item' then add_joker('c_sun',nil,true) end
     end
-    G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
+    G.FUNCS.start_run(nil,{stake=suite=='Gold' and 8 or suite=='Orange' and 7 or 1,seed=os.getenv('PROBE_SEED')})
     wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
     assert(speed.request(4)); frames(5)
     G.FUNCS.select_blind(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'))
@@ -223,6 +224,7 @@ local function enter()
     input('F9'); assert(not step.status and not guide.target()); shot('offline')
     guide.setSource(source)
     wait('first request',function() return requests[1] end)
+    assert(#requests[1].view.transactions==0)
 end
 
 local function transaction(action,scenario)
@@ -232,6 +234,7 @@ local function transaction(action,scenario)
     if suite=='Item' then area='consumeables' end
     local slot=area and (suite=='Planet' and 2 or 1)
     local card=area and G[area].cards[slot]
+    local face=card and req.view.areas[area].cards[slot]
     local suggestion={kind=action,area=area,slot=slot}
     if suite=='Item' or suite=='Planet' then assert(card.ability.consumeable) end
     if suite=='Playing' then assert(card.ability.set=='Default') end
@@ -293,6 +296,17 @@ local function transaction(action,scenario)
         end
         wait('submitted',function() return gate.calls>calls end)
         assert(step.pending and not step.start())
+        if scenario=='Unclear' then
+            -- Withhold the balance proof while allowing the actual transfer
+            -- and purchase counter to settle. Restore it only after takeover.
+            assert(g.dollars==cash)
+            g.dollars=cash+1
+            wait('transfer without proof',function() return gate.transferred and speed.ready() end)
+            input('F10'); input('F9'); gate.release(gate.ticket); frames(15)
+            assert(step.pending and guide.status=='结果待确认' and gate.calls==1 and gate.received==0)
+            assert(requests[#requests]==req and not reply(req,suggestion,99) and g.dollars==cash+1-price)
+            shot('unclear'); g.dollars=g.dollars-1
+        end
         if scenario=='After' and not card or scenario=='Window' then
             love.graphics.captureScreenshot('pending.png')
             input('F10')
@@ -300,6 +314,16 @@ local function transaction(action,scenario)
     end
     wait('settled',function() return requests[#requests]~=req and speed.ready() end)
     state('settled',action,gate.sends,gate.calls,gate.received)
+    local view=requests[#requests].view
+    local history=view.transactions
+    local entry=history[#history]
+    assert(#history==#req.view.transactions+1 and entry.kind==action and entry.price==math.abs(price))
+    assert(entry.area==area and entry.ante==req.view.ante and entry.round==req.view.round)
+    assert(#view.submissions==#req.view.submissions and not guide.status:find('失效'))
+    if face then assert(entry.card.key==face.key and entry.card.sell==face.sell and entry.card.cost==face.cost)
+    else assert(not entry.card) end
+    if scenario=='Second' then assert(history[1].kind=='sell' and history[1].card.key=='j_juggler' and history[1].price==2) end
+    if scenario=='First' then entry.card.key='changed by provider' end
     assert(not step.pending and not gate.cut and gate.calls==calls+1 and not reply(req,suggestion,99))
     assert(g.dollars==cash-price and g.round_scores.cards_purchased.amt==buys+(action=='buy' and 1 or 0))
     assert(g.round_scores.times_rerolled.amt==rolls+(action=='reroll' and 1 or 0))
@@ -441,6 +465,10 @@ local function guards()
         elseif change=='selection' then stock.cards[2]:click() end
         wait('ready '..change,speed.ready); frames(5)
         state('guarded '..change,stock.cards[1].ID)
+        if change=='balance' or change=='replacement' or change=='both' then
+            assert(guide.status=='指引失效，等待建议'); shot(change)
+        end
+        assert(#requests[#requests].view.transactions==1 and requests[#requests].view.transactions[1].kind=='reroll')
         assert(gate.calls==1 and gate.sends==0 and g.round_scores.cards_purchased.amt==0)
         assert(g.dollars==((change=='balance' or change=='both') and 0 or cash))
         g.dollars=cash
@@ -465,6 +493,7 @@ local function renew()
     local node=guide.target()
     node.states.click.can=false; gate.hold=nil
     frames(6); assert(guide.plan()==plan and not plan.ready and not guide.target() and gate.calls==0)
+    assert(guide.status=='等待就绪' and #req.view.transactions==0)
     shot('locked'); node.states.click.can=true
     wait('settled',function() return requests[#requests]~=req and speed.ready() end)
     gate.release(old); gate.release(gate.ticket)
@@ -472,10 +501,114 @@ local function renew()
     assert(G.GAME.dollars==req.view.dollars-plan.price and G.GAME.round_scores.cards_purchased.amt==1)
     click(G.jokers.cards[1]); shot('player')
 end
+local sale={kind='sell',area='jokers',slot=1}
+local function full()
+    for _,key in ipairs({'j_half','j_banner','j_raised_fist'}) do add_joker(key,nil,true) end
+    wait('full inventory',speed.ready); frames(16)
+    local req=refresh()
+    local first,second,shelf=G.jokers.cards[1],G.jokers.cards[2],G.shop_jokers.cards[1]
+    assert(reply(req,sale)); instrument(guide.plan().executor)
+    gate.kind,gate.card='sell',first
+    click(second); click(shelf)
+    assert(second.highlighted and shelf.highlighted and #G.jokers.cards==G.jokers.config.card_limit)
+    shot('both')
+    local original=second.click
+    function second:click()
+        self.click=original
+        original(self)
+        assert(not self.highlighted and not shelf.highlighted)
+        if gate.sends==1 then G.shop_jokers.cards[2]:click() end
+    end
+    input('F9'); wait('unexpected selection',function() return step.status=='已停止' end)
+    assert(gate.calls==0 and gate.sends==1 and G.shop_jokers.cards[2].highlighted)
+    gate.release(gate.ticket); click(second); click(shelf)
+    assert(second.highlighted and shelf.highlighted and guide.plan().card==first)
+    input('F9'); wait('sold',function() return requests[#requests]~=req and speed.ready() end)
+    assert(gate.calls==1 and gate.received==1 and first.area~=G.jokers and G.GAME.dollars==53)
+    assert(#requests[#requests].view.transactions==1 and not second.highlighted and not shelf.highlighted)
+    shot('after'); click(second)
+end
+
+local function move()
+    local area=G.jokers
+    local first,second=area.cards[1],area.cards[2]
+    area:remove_card(second); second:remove()
+    second=add_joker('j_juggler',nil,true); wait('duplicate',speed.ready); frames(18)
+    local req=refresh()
+    assert(same(req.view.areas.jokers.cards[1],req.view.areas.jokers.cards[2]) and reply(req,sale))
+    local plan=assert(guide.plan()); instrument(plan.executor)
+    gate.hold,gate.kind,gate.card='first','sell',first
+    input('F9'); wait('armed',function() return gate.blocked end)
+    input(first,second); assert(step.status=='已停止'); frames(18); shot('after-drag')
+    assert(area.cards[2]==first and guide.plan()==plan and plan.card==first and req==requests[#requests])
+    assert(not reply(req,sale,2) and gate.calls==0)
+    gate.release(gate.ticket); gate.blocked=false
+    input('F9'); wait('armed again',function() return gate.blocked end)
+    area.cards[1],area.cards[2]=first,second
+    assert(not reply(req,sale,3) and step.status=='已停止' and gate.calls==0)
+    gate.release(gate.ticket); gate.hold=nil
+    for _,change in ipairs({'reentry','replacement'}) do
+        area:remove_card(first)
+        local target=first
+        if change=='replacement' then
+            first:remove(); target=add_joker('j_juggler',nil,true); area:remove_card(target)
+        end
+        area:emplace(target,'front')
+        assert(not reply(req,sale,4) and not guide.plan() and not step.start())
+        req=refresh(); assert(#req.view.transactions==0 and reply(req,sale))
+        assert(guide.plan().card==target and target.config.center==first.config.center)
+        first=target
+    end
+    local stock=G.shop_jokers.cards
+    stock[1],stock[2]=stock[2],stock[1]
+    assert(not reply(req,sale,5) and not guide.plan() and not step.start())
+    stock[1],stock[2]=stock[2],stock[1]
+    req=refresh(); assert(reply(req,sale))
+    gate.card=first
+    frames(18); shot('replacement')
+    input(first,second); frames(18); state('reordered',first.ID,second.ID); shot('reordered')
+    assert(area.cards[2]==first and guide.plan().card==first)
+    input('F9'); wait('sold',function() return requests[#requests]~=req and speed.ready() end)
+    assert(gate.calls==1 and gate.received==1 and first.area~=area and area.cards[1]==second)
+    shot('sold'); click(second)
+end
+
+local function terms()
+    local held,offer=G.jokers.cards[1],G.shop_jokers.cards[1]
+    local gold=suite=='Gold'
+    for _,card in ipairs({held,offer}) do
+        card:set_eternal(false); card:set_perishable(true); card:set_rental(gold)
+    end
+    held.ability.perish_tally=3; frames(10)
+    local req=refresh()
+    local face,owned=req.view.areas.shop_jokers.cards[1],req.view.areas.jokers.cards[1]
+    assert(face.perishable and face.perishTally==5 and owned.perishable and owned.perishTally==3)
+    assert(not not face.rental==gold and not not owned.rental==gold)
+    if gold then assert(face.rentalRate==3 and owned.rentalRate==3) end
+    assert(reply(req,order)); instrument(guide.plan().executor); shot('terms')
+    gate.hold='first'; input('F9'); wait('armed',function() return gate.blocked end)
+    held.ability.perish_tally=2
+    assert(not reply(req,order,2) and step.status=='已停止'); gate.release(gate.ticket)
+    if gold then
+        req=refresh(); assert(reply(req,sale)); shot('sale-terms')
+        G.GAME.rental_rate=4
+        assert(not reply(req,sale,2) and not guide.plan() and not step.start())
+        G.GAME.rental_rate=3
+    end
+    held.facing,held.sprite_facing='back','back'
+    req=refresh(); assert(req.view.areas.jokers.cards[1].unknown and not reply(req,sale))
+    held.ability.perish_tally,held.ability.rental=1,not gold
+    assert(same(req.view,refresh().view) and gate.calls==0 and gate.sends==0)
+    note('hidden terms equal'); click(offer)
+end
+
 local function run()
     enter()
     local t,f=now(),frame
     if suite=='Limits' then restrictions()
+    elseif suite=='Full' then full()
+    elseif suite=='Move' then move()
+    elseif suite=='Orange' or suite=='Gold' then terms()
     elseif suite=='Guard' then guards()
     elseif suite=='Renew' then renew()
     elseif suite=='Trade' then transaction('sell','First'); transaction('buy','Second'); assert(gate.starts==2)
