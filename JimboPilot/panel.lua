@@ -197,10 +197,7 @@ local function summary(plan,label)
         elseif plan and plan.shop then message=plan.terms end
     end
     if message then text(message,12,118,record and 106 or 188,16,gold) end
-    if record then
-        if message then text('战绩 暂不可用',123,118,77,16,grey)
-        else text('战绩   暂不可用',12,118,188,16,grey) end
-    end
+    if record then text('战绩 暂不可用',123,118,77,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
     elseif shown(view,3) and (plan or label) and guide.elapsed then

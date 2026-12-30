@@ -54,8 +54,14 @@ local function mark(node,scale,color,neighbor,anchor,move,cover)
     g.push()
     if anchor=='right' then g.translate(x+w/2+13*scale,y); g.rotate(math.pi/2)
     elseif move then
-        -- A raised Joker's tooltip starts immediately below the card.
-        g.translate(x,math.max(11*scale,y-h/2-13*scale))
+        local above=y-h/2-13*scale
+        if color==gold and above<11*scale then
+            -- Keep the arrow beside the raised top corner, away from the
+            -- sell button at mid-height and the tooltip below the card.
+            local side=move.from<move.to and -1 or 1
+            local offset=w/2+h/2*math.abs(math.sin(r))+16*scale
+            g.translate(x+side*offset,11*scale)
+        else g.translate(x,math.max(11*scale,above)) end
     else g.translate(x,y+(anchor=='bottom' and 1 or -1)*(h/2+13*scale)) end
     g.scale(scale)
     if move and color==gold then

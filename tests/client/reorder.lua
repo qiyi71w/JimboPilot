@@ -470,7 +470,7 @@ local function run()
         'unknown reorder scenario: '..mode)
     wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
     G.FPS_CAP=fps
-    local w=suite=='Race' and 640 or 960
+    local w=(suite=='Race' or suite=='Select' and fps==12) and 640 or 960
     love.window.updateMode(w,w*9/16,{fullscreen=false,vsync=0}); love.resize(w,w*9/16)
     note('window',love.graphics.getDimensions())
     G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
