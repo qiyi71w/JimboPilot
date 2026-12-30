@@ -109,9 +109,39 @@ function love.draw()
     g.pop()
 end
 
+-- The native controller has one left press/release slot per update. In a
+-- mixed pump keep the first pair and let the controller perform the click
+-- or drag at its usual boundary, with its usual locks. Never replay a tap.
 local collision = Controller.get_cursor_collision
+local mixedQueue,pressed
+local function atPress(c,x,y)
+    local unit=G.TILESCALE*G.TILESIZE
+    collision(c,{x=x/unit,y=y/unit})
+    c:set_cursor_hover()
+    return c.cursor_hover.target
+end
+local left = Controller.L_cursor_press
+function Controller:L_cursor_press(...)
+    if not mixedQueue or self.L_cursor_queue~=mixedQueue then return left(self,...) end
+    local previous=self.hovering.target
+    -- A menu or changed scene must not redirect the press to a new object.
+    self.hovering.target=self.cursor_hover.target==pressed and pressed or G.ROOM
+    local result=left(self,...)
+    self.hovering.target=previous
+    mixedQueue,pressed=nil,nil
+    return result
+end
 function Controller:get_cursor_collision(cursor)
+    local queued=self.L_cursor_queue
+    if mixedQueue and queued==mixedQueue then
+        local unit=G.TILESCALE*G.TILESIZE
+        return collision(self,{x=queued.x/unit,y=queued.y/unit})
+    end
     if not self.HID.controller and not self.dragging.target and (held[1] or panel.hit(love.mouse.getPosition())) then
+        if queued then
+            local unit=G.TILESCALE*G.TILESIZE
+            return collision(self,{x=queued.x/unit,y=queued.y/unit})
+        end
         self.collision_list = EMPTY(self.collision_list)
         self.nodes_at_cursor = EMPTY(self.nodes_at_cursor)
         return
@@ -119,25 +149,87 @@ function Controller:get_cursor_collision(cursor)
     return collision(self,cursor)
 end
 
-local press, release = love.mousepressed, love.mousereleased
+-- The game defers only its last mouse press. Look ahead within this pump
+-- when the table comes first: a pure game batch goes to the original loop
+-- unchanged, including touch and its release-before-press ordering.
+local poll,press = love.event.poll,love.mousepressed
+local pending,first,last={},1,0
+local panelInput,panelPress
+local function lookAhead(nextEvent)
+    while true do
+        local name,x,y,b,d,e,f=nextEvent()
+        if not name then return end
+        last=last+1
+        local row=pending[last] or {}
+        pending[last]=row
+        row[1],row[2],row[3],row[4],row[5],row[6],row[7]=name,x,y,b,d,e,f
+        if name=='mousepressed' and panel.hit(x,y) then return true end
+    end
+end
+local function readEvent(nextEvent)
+    if first>last then return nextEvent() end
+    local row=pending[first]
+    first=first+1
+    local name,x,y,b,d,e,f=unpack(row,1,7)
+    for i=1,7 do row[i]=nil end
+    return name,x,y,b,d,e,f
+end
 function love.mousepressed(x,y,b,...)
-    local i = panel.hit(x,y)
-    -- Balatro defers press until after the event pump. A same-frame release
-    -- may already have run; only a still-down button owns a future release.
-    held[b] = nil
-    if love.mouse.isDown(b) then held[b] = i ~= nil end
-    if not i then return press(x,y,b,...) end
-    if b == 1 then panel.press(i,x,y,held[b]) end
+    if panelPress then
+        if b==1 then panel.press(panelPress,x,y,love.mouse.isDown(b)) end
+    elseif held[b]~='extra' then return press(x,y,b,...) end
+end
+local function tablePress(x,y,b,d,e,f)
+    local c=G.CONTROLLER
+    if b==1 and mixedQueue and pressed~=G.ROOM then
+        held[b]='extra'
+        love.handlers.mousepressed(x,y,b,d,e,f)
+        return
+    end
+    local previous=c.hovering.target
+    local target=atPress(c,x,y)
+    c.hovering.target=target
+    love.handlers.mousepressed(x,y,b,d,e,f)
+    c.hovering.target=previous
+    if b==1 and c.L_cursor_queue then
+        mixedQueue,pressed=c.L_cursor_queue,target
+        JimboPilot.step.blockInput(target)
+    end
+end
+local function events(nextEvent)
+    while true do
+        local name,x,y,b,d,e,f=readEvent(nextEvent)
+        if name~='mousepressed' then return name,x,y,b,d,e,f end
+        local id=panel.hit(x,y)
+        held[b]=id~=nil
+        if id then
+            panelPress,panelInput=id,true
+            love.handlers.mousepressed(x,y,b,d,e,f)
+            panelPress=nil
+        else
+            JimboPilot.step.blockInput()
+            if not panelInput and last==0 and not d and speed.visible() then panelInput=lookAhead(nextEvent) end
+            if not panelInput or d then return name,x,y,b,d,e,f end
+            tablePress(x,y,b,d,e,f)
+        end
+    end
+end
+function love.event.poll()
+    panelInput,first,last=false,1,0
+    mixedQueue,pressed=nil,nil
+    return events,poll()
 end
 
+local release = love.mousereleased
 function love.mousereleased(x,y,b,...)
     local owned = held[b]
     held[b] = nil
     if owned then
+        if owned=='extra' then return end
+        panelInput=true
         if b == 1 then panel.release(x,y) end
         return
     end
-    if owned == nil and panel.hit(x,y) then return end
     return release(x,y,b,...)
 end
 
@@ -150,6 +242,13 @@ end
 local down,up = love.keypressed,love.keyreleased
 local keys = {f1='expand',f2='compact',f3='guide',f4='analyze'}
 function love.keypressed(k,scan,repeated,...)
+    -- The native menu covers the panel. Closing must still revoke the
+    -- suspended grant before the player returns to the table.
+    if k=='f8' and guidance.enabled and G.STAGE==G.STAGES.RUN and not G.CONTROLLER.text_input_hook then
+        if not repeated then guidance.toggle() end
+        held[k]=true
+        return
+    end
     if keys[k] and speed.visible() and guidance.enabled and not G.CONTROLLER.text_input_hook then
         if not repeated then panel.press(keys[k]) end
         held[k]=true
