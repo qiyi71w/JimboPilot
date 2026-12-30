@@ -177,3 +177,26 @@ run D-{Full,Move}_sell1-24 D-{Orange,Gold,Unclear}_buy1-24
 - `Full` 在满栏且两区都有选择时核对两条路径：原生联动取消后可继续售出；同一帧另选货架商品则停止。`Move` 拖动两张相同的牌，区分手动换位、单步中换位、离区重入和同槽替换。核对实际售出对象和剩余对象。
 - `Orange`、`Gold` 检查易腐轮数、租金、变化后的失效和背面配对。`Guard` 的余额、换货及组合三种变化须显示失效；`Renew` 只显示等待。
 - 对照 `Manual` 和 `Normal` 的交易前后请求。`transactions` 只记录本局观察到的已确认交易，独立于 `history` 和 `submissions`。`Trade` 验证首笔记录不会被建议源修改。`Unclear` 在购买回调后临时改变余额，入库且购买数已变仍须待确认；F10、F9 和旧任务都不得补交，恢复余额证据后只确认一次。
+
+### 卡包
+
+[开包和选择](features/packs.md)分属不同请求。每个下标都从本次请求的 1 开始：
+
+- 商店：`{kind='open',slot=1}` 对应 `areas.shop_booster.cards[1]`。检查公开的 `cost`、`canOpen` 和 `blocked`。扣款、购买次数增加和新包区出现后，按实际揭示的内容请求一次。
+- 包内：`choices` 是当前剩余次数。`{kind='pick',slot=1}` 指向 `areas.pack_cards.cards[1]`，`canPick` 表示有合法选择。带 `use` 的牌当场使用，沿用消耗牌的目标规则。例如 `{kind='pick',slot=1,cards={2,3}}` 选择该牌并作用于手牌 2 和 3。原物入库或使用后，等待剩余次数减少或退出包区。
+- `{kind='pass'}` 跳过本包剩余选择。退包须看到原控件移除、阶段恢复。重新进店后，下一次操作只认新请求中的目标。
+
+`packs` 按观察到的结算顺序记录 `open`、`pick` 和 `pass`，包括底注、回合和适用的牌面、费用、选择前次数及作用目标。包内使用只记一次 `pick`。库存消耗仍记在 `submissions`，普通商店交易仍记在 `transactions`。背面手牌只记录可见信息。
+
+```bash
+run K-{Manual,Normal,Window}_{pick,pass,sun,remove}1-24
+run K-Normal_{double,standard}1-24 K-Guard_{pick,sun}1-24 K-History_sun1-24
+run K-Unclear_{open,pick,pass,sun}1-24
+for sample in 1-24 4-24 4-12; do
+    run K-Race_pick"$sample" K-Race_pass"$sample" K-Race_remove"$sample" K-Race_remove"$sample"
+done
+```
+
+- `K` 使用隔离档案，在首店测试。夹具提高初始资金和高牌等级；`sun`、`remove` 指定秘术包内第一张为太阳或倒吊人。`pick` 选小丑牌，`standard` 选游戏牌，`double` 将两张牌的包设为可选两次，剩一张时仍需新授权。`pass` 先选中牌以保留旧按钮引用，再跳过。
+- `Manual` 由窗口点牌和按钮；`Normal` 用 F9 并重复触发；`Window` 先在到期任务前点另一张牌接管，再重新授权，在原生接受后按 F10。`Race` 分别在首步、确认前按 F10 并同帧释放旧任务，另在最后复核后和原生接受后同步停止。每次重新授权前重新设置采样倍率。检查 `timing` 的实际派发速度和帧率、原生接受与自然后效的先后，以及下一次玩家输入。
+- `Guard` 核对未开包与背面目标的成对请求、费用与选择数变化、按钮重建、对象离区重入、两包同面牌及旧任务。`History` 先重掷再用库存隐者，检查三类历史及请求副本。`Unclear` 只在同步回执检查时遮住一项原生证据，同帧恢复；自然结算后 F9、F10 和旧任务仍不能补交。

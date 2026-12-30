@@ -357,4 +357,6 @@ function executor.send(selected,action)
     if pending and previous~=pending and pending.node==action.node then return pending.confirm end
     return unconfirmed
 end
+-- Pack offers use the same balance floor, public terms and native controls.
+shop.affordable,shop.stickers,shop.nameOf,shop.locate = affordable,stickers,nameOf,locate
 return shop

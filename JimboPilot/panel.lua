@@ -112,6 +112,14 @@ local function decision(plan,label)
             local waiting=status=='等待就绪' or status=='等待建议'
             text(status,16,83,180,17,waiting and grey or gold)
         end
+    elseif plan.pack then
+        local n=plan.targets and #plan.targets or 0
+        local prompt=not plan.ready and '等待就绪' or plan.cancel and '取消误选' or plan.pick==plan.item and plan.item and '待选'
+            or plan.pick and '还差 '..(n-plan.selected)..' 张' or '确认'
+        local color=not plan.ready and gold or plan.cancel and red or plan.pick and grey or mint
+        text(plan.label,15,83,n>0 and 82 or 111,17,paper,true)
+        text(prompt,n>0 and 100 or 129,83,65,16,color)
+        if n>0 then text(plan.selected..'/'..n,166,83,30,16,plan.selected==n and mint or grey) end
     elseif plan.kind=='use' then
         local n=#plan.targets
         local prompt,color='点使用',mint
@@ -219,6 +227,13 @@ end
 local pages=setmetatable({},{__mode='k'})
 local function details(plan)
     local d=plan and plan.details
+    if not d and plan and plan.pack then
+        text(plan.label,12,175,188,17)
+        text(plan.kind=='open' and '余额 $'..G.GAME.dollars or '还可选择 '..plan.pack.choices..' 次',12,199,188,16)
+        text(not plan.ready and '等待就绪' or plan.cancel and '先取消误选' or plan.pick and '选择金框标出的牌'
+            or '点击金框中的按钮',12,223,188,17)
+        return
+    end
     if not d and plan and plan.kind=='use' then
         local nextStep=not plan.ready and '等待就绪' or plan.cancel and '取消多选的手牌'
             or plan.pick==plan.item and '选择库存中的消耗牌' or plan.pick and '继续选择手牌' or '点击使用按钮'
@@ -277,12 +292,15 @@ function panel.draw(plan,held)
     hover,down=panel.hit(love.mouse.getPosition()),held
     used=0
     local x,y,s=position()
-    if plan and plan.kind=='use' and plan.warning and (not hidden or guide.visible) then
+    if plan and (plan.kind=='use' or plan.pack) and plan.warning and (not hidden or guide.visible) then
         local w,h=g.getDimensions()
         local u=layout.unit()
-        g.push(); g.translate(w*.56,h*.37); g.scale(u)
-        box(-160,-18,320,36,well)
-        text(plan.warning,-154,0,308,21,gold)
+        -- Packs deal the hand across the middle. Use the space to the
+        -- left of the remaining-choice counter instead of covering targets.
+        local width=plan.pack and 204 or 320
+        g.push(); g.translate(w*(plan.pack and .35 or .56),h*(plan.pack and .92 or .37)); g.scale(u)
+        box(-width/2,-18,width,36,well)
+        text(plan.warning,6-width/2,0,width-12,21,gold)
         g.pop()
     end
     g.translate(x,y); g.scale(s)
