@@ -16,6 +16,8 @@ end
 function hand.capture(point)
     point.play, point.discard = limits()
     point.score, point.required = G.GAME.chips, G.GAME.blind.chips
+    local blind = G.GAME.blind
+    point.rule, point.disabled = blind.config.blind.key, not not blind.disabled
     point.faces = {}
     for _,card in ipairs(point.areas.hand) do point.faces[card] = cardView(card) end
 end
@@ -26,6 +28,8 @@ function hand.current(point, area)
     local play, discard = limits()
     if play ~= point.play or discard ~= point.discard then return false end
     if point.score ~= G.GAME.chips or point.required ~= G.GAME.blind.chips then return false end
+    local blind = G.GAME.blind
+    if point.rule ~= blind.config.blind.key or point.disabled ~= not not blind.disabled then return false end
     if point.faces[G.CONTROLLER.dragging.target] then point.started = true end
     point.visit = (point.visit or 0)+1
     for i,card in ipairs(area.cards) do
@@ -63,15 +67,35 @@ function hand.bind(point, suggestion)
     return {kind=kind,label=kinds[kind].label,targets=targets,wanted=wanted,marks={}}
 end
 
-local function locate(node, id, action)
-    if node.REMOVED or not node.states.visible then return end
-    if node.config.id == id then
-        if action.node then return '目标不唯一' end
-        action.node = node
-    end
+-- Search the current tree even through hidden parents. Visibility can return;
+-- membership and a previously bound node's identity cannot be substituted.
+local function locate(node, id, visible)
+    if node.REMOVED then return end
+    visible = visible and node.states.visible
+    local found, shown
+    if node.config.id == id then found, shown = node, visible end
     for _,child in pairs(node.children) do
-        local reason = locate(child,id,action)
-        if reason then return reason end
+        local match, showing = locate(child,id,visible)
+        if match == false or (match and found) then return false end
+        if match then found, shown = match, showing end
+    end
+    return found, shown
+end
+
+local function confirm(action, ready)
+    local spec, box = kinds[action.kind], G.buttons
+    if not box or box.REMOVED or not box.UIRoot then return '确认按钮已失效' end
+    local node, visible = locate(box.UIRoot,spec.id,box.states.visible)
+    if node == false then return '目标不唯一' end
+    if not node or node.UIBox ~= box or (action.confirm and action.confirm ~= node)
+        or node.config.func ~= 'can_'..action.kind
+        or (node.config.button ~= nil and node.config.button ~= spec.button) then return '确认按钮已失效' end
+    action.confirm = node
+    -- The native can_* updater clears the callback while selection changes.
+    if ready and visible and node.config.button and box.states.collide.can and node.states.click.can
+        and node.states.collide.can and not node.disable_button and not node.under_overlay
+        and (not node.last_clicked or node.last_clicked+0.1 < G.TIMERS.REAL) then
+        action.node, action.ready = node, true
     end
 end
 
@@ -93,21 +117,18 @@ function hand.refresh(action, ready)
     action.selected, action.extra = selected, extra
     local nextCard = action.cancel or action.pick
     if nextCard then
+        if action.confirm then
+            local reason = confirm(action,false)
+            if reason then action.ready = false; return reason end
+        end
         local states = nextCard.states
         action.ready = ready and states.visible and states.click.can and states.collide.can and G.hand:can_highlight(nextCard)
         return
     end
     action.ready = false
-    if not ready or G.buttons.REMOVED or #G.hand.highlighted ~= selected or G.play.cards[1] then return end
+    if #G.hand.highlighted ~= selected or G.play.cards[1] then return end
     for _,card in ipairs(G.hand.highlighted) do if not action.wanted[card] then return end end
-    local spec = kinds[action.kind]
-    local reason = locate(G.buttons.UIRoot,spec.id,action)
-    if reason then return reason end
-    local node = action.node
-    if not node or node.UIBox ~= G.buttons or node.config.button ~= spec.button
-        or not node.states.click.can or not node.states.collide.can or node.disable_button or node.under_overlay
-        or (node.last_clicked and node.last_clicked+0.1 >= G.TIMERS.REAL) then action.node = nil; return end
-    action.ready = true
+    return confirm(action,ready)
 end
 
 return hand

@@ -91,21 +91,8 @@ local function shot(label)
     note('capture',label,pilot.status)
     love.graphics.captureScreenshot(label..'.png'); frames(3)
 end
-local function lifecycle(req,select)
-    assert(reply(req,'select','Small'))
-    input('Escape',0,0,.14)
-    assert(G.OVERLAY_MENU and not pilot.target())
-    input('Escape',0,0,.14)
-    wait('menu return',function() return pilot.target()==select end)
-    local count,game=#requests,G.GAME
-    input('r',0,0,1.4)
-    local fresh=nextRequest(count,'blind')
-    assert(G.GAME~=game and same(req.view,fresh.view) and not reply(req,'skip','Small',2))
-    assert(not pilot.target())
-    input('select',center(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button')))
-    local hand=nextRequest(count+1,'hand')
-    local cards=G.hand.cards
-    count=#requests
+local function resumeHand(fresh,hand)
+    local cards,count=G.hand.cards,#requests
     input('Escape',0,0,.14)
     press('go_to_menu')
     wait('returned',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
@@ -123,6 +110,24 @@ local function lifecycle(req,select)
     local resumed=nextRequest(count,'hand')
     shot('continued')
     assert(cards~=G.hand.cards and same(hand.view.areas.hand,resumed.view.areas.hand))
+    assert(same(resumed.view.activeBlind,hand.view.activeBlind))
+    return resumed
+end
+local function lifecycle(req,select)
+    assert(reply(req,'select','Small'))
+    input('Escape',0,0,.14)
+    assert(G.OVERLAY_MENU and not pilot.target())
+    input('Escape',0,0,.14)
+    wait('menu return',function() return pilot.target()==select end)
+    local count,game=#requests,G.GAME
+    input('r',0,0,1.4)
+    local fresh=nextRequest(count,'blind')
+    assert(G.GAME~=game and same(req.view,fresh.view) and not reply(req,'skip','Small',2))
+    assert(not pilot.target())
+    input('select',center(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button')))
+    local hand=nextRequest(count+1,'hand')
+    local resumed=resumeHand(fresh,hand)
+    assert(same(resumed.view.activeBlind,{key='bl_small',disabled=false}))
     assert(resumed.view.historyScope=='observed' and same(resumed.view.history,{{phase='hand',round=1,ante=1,blind='Small'}}))
     assert(same(resumed.view.blindProgress,{Small='Current',Big='Upcoming',Boss='Upcoming'}))
     press('run_info','run_info_button')
@@ -277,6 +282,42 @@ local function shop(req)
     assert(reply(next,'select','Big') and pilot.target()==G.blind_select_opts.big:get_UIE_by_ID('select_blind_button'))
     shot('after-shop')
 end
+local function bossRules(req,n)
+    local first=nextRequest(n,'hand')
+    frames(12)
+    local resumed=resumeHand(req,first)
+    local blind=G.GAME.blind
+    note('resumed live blind',blind.config.blind.key,#requests,JSON.encode(resumed.view.activeBlind))
+    assert(blind.config.blind.key=='bl_psychic' and resumed.view.blind=='Boss')
+    assert(same(resumed.view.activeBlind,{key='bl_psychic',disabled=false}))
+    local function play(request,rev)
+        return request.reply{protocol=1,revision=rev,action={kind='play',cards={1}}}
+    end
+    assert(play(resumed,1))
+    local count=#requests
+    input('card',center(G.hand.cards[1]))
+    local button=G.buttons:get_UIE_by_ID('play_button')
+    assert(pilot.target()==button)
+    shot('one-card')
+    input('play',center(button))
+    local scored=nextRequest(count,'hand')
+    assert(scored.view.score==0 and scored.view.hands==resumed.view.hands-1)
+    assert(play(scored,1) and pilot.plan())
+    count=#requests
+    blind:set_blind(G.P_BLINDS.bl_eye,false,true)
+    assert(not play(scored,2) and not pilot.plan())
+    local changed=nextRequest(count,'hand')
+    assert(same(changed.view.activeBlind,{key='bl_eye',disabled=false}))
+    assert(changed.view.required==scored.view.required and changed.view.blind==scored.view.blind)
+    assert(play(changed,1) and pilot.plan())
+    count=#requests
+    blind:disable()
+    assert(not play(changed,2) and not pilot.plan())
+    local disabled=nextRequest(count,'hand')
+    assert(same(disabled.view.activeBlind,{key='bl_eye',disabled=true}))
+    assert(play(disabled,1) and pilot.plan())
+    shot('disabled-rule')
+end
 local function ending(req)
     for _,name in ipairs({'Small','Big'}) do
         local skip=G.blind_select_opts[name:lower()]:get_UIE_by_ID('tag_'..name).children[2]
@@ -293,10 +334,17 @@ local function ending(req)
     frames(30); assert(pilot.target()==boss and G.GAME.skips==2 and G.GAME.round==0)
     local n=#requests
     input('boss',center(boss))
+    if mode=='HB' then return bossRules(req,n) end
     for i=1,(mode=='V' and 1 or 4) do
-        nextRequest(n,'hand'); n=#requests
+        local hand=nextRequest(n,'hand')
+        local rule={key=mode=='V' and 'bl_final_vessel' or 'bl_psychic',disabled=false}
+        assert(same(hand.view.activeBlind,rule))
+        n=#requests
         frames(8); input('card',center(G.hand.cards[1]))
         assert(#G.hand.highlighted==1)
+        local selected=nextRequest(n,'hand')
+        assert(selected.view.areas.hand.cards[1].selected and same(selected.view.activeBlind,rule))
+        n=#requests
         input('play',center(G.buttons:get_UIE_by_ID('play_button')))
     end
     wait('result overlay',function() return G.OVERLAY_MENU and G.SETTINGS.paused and
@@ -311,7 +359,7 @@ local function run()
     G.FPS_CAP=24
     love.window.updateMode(1280,720,{fullscreen=false,vsync=0}); love.resize(1280,720)
     if mode~='N' then pilot.setSource(source) end
-    if mode=='L' or mode=='V' or mode=='S' then
+    if mode=='L' or mode=='V' or mode=='S' or mode=='HB' then
         local start=Game.start_run
         function Game:start_run(args)
             start(self,args)
@@ -347,7 +395,7 @@ local function run()
     local req=nextRequest(0,'blind')
     assert(req.view.blind=='Small' and pilot.enabled)
     if mode=='P' then return lifecycle(req,select) end
-    if mode=='L' or mode=='V' then return ending(req) end
+    if mode=='L' or mode=='V' or mode=='HB' then return ending(req) end
     if mode=='G' then req=failures(req,select) end
     assert(reply(req,'select','Small'))
     if mode=='C' then

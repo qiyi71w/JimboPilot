@@ -273,6 +273,7 @@ function scene.view(point,history)
             end
         end
     elseif point.phase == 'hand' then
+        view.activeBlind = {key=point.rule, disabled=point.disabled}
         view.playLimit, view.discardLimit = point.play, point.discard
         if point.play > 0 then view.actions[1] = 'play' end
         if point.discard > 0 then view.actions[#view.actions+1] = 'discard' end

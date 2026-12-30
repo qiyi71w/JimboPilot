@@ -114,6 +114,48 @@ elseif mode=='HF' then
     check('locked',plan,5,0)
     G.CONTROLLER.lock_input=false
     check('recovered',plan,5,0,button)
+    local callback=button.config.button
+    button.config.button=nil
+    assert(pilot.plan()==plan and not plan.ready and not pilot.target())
+    check('callback-restored',plan,5,0,button)
+    local siblings=button.parent.children
+    local index
+    for k,v in pairs(siblings) do if v==button then index=k end end
+    assert(index and speed.ready())
+    local function invalid(label,reason)
+        local stale=pilot.plan()
+        note(label,speed.ready(),stale==plan,pilot.status,#G.hand.highlighted,plan.node==nil)
+        assert(not stale and not plan.ready and not plan.node and pilot.status==reason)
+    end
+    local function recover(label)
+        assert(not pilot.plan() and not pilot.target() and not send(req,'play',{1,2,3,4,5},2))
+        shot(label)
+        req=analyze()
+        assert(send(req,'play',{1,2,3,4,5}))
+        local renewed=pilot.plan()
+        assert(renewed~=plan and pilot.target()==button and #G.hand.highlighted==5)
+        plan=renewed
+    end
+    siblings[index]=nil
+    invalid('detached','确认按钮已失效')
+    siblings[index]=button
+    note('restored old target',pilot.target()==button)
+    recover('detached')
+    button.config.button='discard_cards_from_highlighted'
+    invalid('wrong callback','确认按钮已失效')
+    button.config.button=callback
+    recover('wrong-callback')
+    local other=G.buttons:get_UIE_by_ID('discard_button')
+    local original=other.config
+    other.config=button.config
+    invalid('duplicate','目标不唯一')
+    other.config=original
+    recover('duplicate')
+    button.config,other.config=other.config,button.config
+    invalid('replacement','确认按钮已失效')
+    button.config,other.config=other.config,button.config
+    recover('replaced')
+    check('fresh-button',plan,5,0,button)
     local fresh=submit(plan,button)
     assert(fresh.view.hands==3 and fresh.view.discards==4 and fresh.view.score>0)
     assert(send(fresh,'discard',{1}))
