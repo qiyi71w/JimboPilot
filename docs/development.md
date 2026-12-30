@@ -23,7 +23,7 @@
 
 `reply` 返回是否收下结果，不代表游戏已接受操作。`guidance.target()` 复核就绪和身份，仅返回可画框的当前按钮；等待或失效时返回 `nil`。`analyze()` 丢弃旧请求，下次就绪后重读。`toggle()` 改变启停状态；关闭时取消切档并请求恢复，`speed.request(1)` 与 `speed.request(4)` 均拒绝。建议、真实目标和玩家授权是不同的概念，建议源不能派发动作。
 
-选盲按钮暂时被锁时，`plan()` 和 `target()` 都返回 `nil`，面板仍可读 `waitingLabel()` 的动作名与本次请求的 `elapsed`。文字只用于显示；解锁后必须重新检查当前目标。
+选盲、跳盲或收款按钮暂时禁点时，`target()` 返回 `nil`。还没开始操作时，`plan()` 也返回 `nil`，面板可用 `waitingLabel()` 和 `elapsed` 显示动作名称与耗时。开始操作后，`plan()` 可保留原动作，但 `ready=false`、`node=nil`。解锁后仍须复核目标。
 
 ### 决策详情
 

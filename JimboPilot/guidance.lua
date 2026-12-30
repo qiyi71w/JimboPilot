@@ -181,8 +181,8 @@ function guidance.plan()
     retire()
 end
 
--- A temporarily unavailable button is not a plan. The panel can keep its
--- caption without retaining the button or a previously actionable plan.
+-- While a round button is locked, only its label is available before
+-- the action starts. A started plan can remain bound without a usable node.
 function guidance.waitingLabel()
     if action and guidance.status=='等待就绪' and current() and not scene.validate(point) then
         return action.label
