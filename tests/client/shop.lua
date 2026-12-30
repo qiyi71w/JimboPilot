@@ -404,7 +404,8 @@ local function restrictions()
     refuse({kind='sell',area='jokers',slot=1},'永恒','eternal')
     G.jokers.cards[2]:set_eternal(true); g.dollars=0
     local only=refresh()
-    assert(same(only.view.actions,{'leave'}) and reply(only,{kind='leave'}))
+    assert(#only.view.areas.jokers.cards==2 and only.view.areas.jokers.reorder and not only.view.areas.hand)
+    assert(same(only.view.actions,{'leave','reorder'}) and reply(only,{kind='leave'}))
     shot('only-leave'); frames(12); assert(gate.calls==0 and gate.starts==0 and guide.target())
     g.dollars=balance; G.jokers.cards[2]:set_eternal(false); held:set_eternal(false)
     for _,key in ipairs({'j_half','j_banner','j_raised_fist','c_sun','c_moon'}) do add_joker(key,nil,true) end

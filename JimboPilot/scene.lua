@@ -49,7 +49,10 @@ end)
 -- suggestion nor selection alone establishes a play. Never retain card refs
 -- in history: a concealed discard must stay unknown even after it returns.
 function scene.track(log)
-    if not log then scene.shop.track(nil) end
+    if not log then
+        scene.shop.track(nil)
+        scene.reorder.reset()
+    end
     if submissions ~= log then
         submissions, concealed = log, nil
         scene.consume.track(log)
@@ -121,6 +124,7 @@ end
 -- Retire an observation even if the very same card is put back between frames.
 local remove = Card.remove_from_area
 function Card:remove_from_area(...)
+    scene.reorder.leave(self)
     if observed and observed.members[self] ~= nil then observed.expired = true end
     return remove(self,...)
 end
@@ -212,6 +216,7 @@ function scene.capture(phase)
     if phase == 'hand' then scene.hand.capture(point) end
     scene.consume.capture(point)
     if phase == 'shop' then scene.shop.capture(point) end
+    scene.reorder.capture(point)
     observed = point
     return point
 end
@@ -228,6 +233,9 @@ function scene.current(point,action)
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
         if name == 'hand' and point.faces then
             if not scene.hand.current(point,area) then return false end
+        end
+        if point.reorder and point.reorder.name == name then
+            if not scene.reorder.current(point,area) then return false end
         elseif name == 'consumeables' and point.useItem then
             if not scene.consume.inventory(point,area,list) then return false end
         elseif action and action.shop and action.kind=='sell' and action.inventory==area then
@@ -238,7 +246,7 @@ function scene.current(point,action)
                     point.started=true
                 end
             end
-        else
+        elseif name ~= 'hand' or not point.faces or point.reorder then
             for i,card in ipairs(list) do
                 if area.cards[i] ~= card or card.area ~= area or point.members[card] ~= revealed(card) then return false end
             end
@@ -259,6 +267,8 @@ function scene.ready(phase)
     end
     return true
 end
+
+scene.reorder = assert(SMODS.load_file('reorder.lua'))(cardView,revealed,scene.ready)
 
 function scene.validate(point)
     if point.select then return buttons(point) or scene.round.validate(point) end
@@ -324,6 +334,7 @@ function scene.view(point,history)
         view.actions, view.choices = {'pick','pass'}, g.pack_choices
     end
     scene.consume.view(point,view)
+    scene.reorder.view(point,view,history)
     return view
 end
 

@@ -6,6 +6,7 @@ local source, run, profile, history, point, request, action, expired
 local function clear(status)
     if action then JimboPilot.step.cancel() end
     request, action = nil, nil
+    if point then point.reorder = nil end
     guidance.status, guidance.elapsed = status, nil
     return false
 end
@@ -17,10 +18,11 @@ end
 
 local function current()
     return point and run == currentRun() and profile == G.SETTINGS.profile and scene.current(point,action)
+        and (action or not scene.reorder.selectionChanged(point))
 end
 
 local function retire()
-    expired = action and (point.phase=='hand' or action.shop) and not point.submitted
+    expired = action and (point.phase=='hand' or action.shop or action.kind=='reorder') and not point.submitted
         and run==currentRun() and scene.phase()==point.phase
     scene.release()
     point = nil
@@ -77,7 +79,11 @@ local function receive(token, result)
     local a = result.action
     if a == nil then return clear('暂无建议') end
     if type(a) ~= 'table' then return clear('建议不可用') end
-    if a.kind=='use' then
+    point.reorder = nil
+    if a.kind == 'reorder' then
+        action = scene.reorder.bind(point,a)
+        if not action then return clear('建议不可用') end
+    elseif a.kind=='use' then
         action = scene.consume.bind(point,a)
         if not action then return clear('建议不可用') end
     elseif point.phase == 'shop' and scene.shop.kinds[a.kind] then
@@ -133,6 +139,17 @@ end
 
 local function check()
     local ready = not not scene.ready(point.phase)
+    if action and action.kind == 'reorder' then
+        local reason = scene.validate(point)
+        if reason then clear(reason); return end
+        if scene.reorder.refresh(action,ready) then
+            point.submitted = true
+            clear('已到位')
+            return
+        end
+        guidance.status = action.ready and action.label or '等待就绪'
+        return action
+    end
     if (point.select or point.cash) and (not action or scene.round.owns(action.kind)) then
         local reason = scene.validate(point)
         if reason then clear(reason); return end
@@ -194,6 +211,7 @@ function guidance.update()
     if not speed.supported then return clear(speed.reason) end
     scene.track(history.submissions)
     scene.shop.track(history.transactions)
+    scene.reorder.observe(history,scene.phase())
     if JimboPilot.step.pending then guidance.status = '结果待确认'; return end
     if not source then guidance.status = '未连接建议源'; return end
     if point and (not current() or (point.started and request and not action)) then retire() end

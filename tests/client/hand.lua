@@ -166,7 +166,7 @@ elseif mode=='HF' then
     G.GAME.current_round.discards_left=0
     assert(not send(fresh,'play',{2},2) and not pilot.plan())
     local depleted=nextRequest(before,'hand')
-    assert(same(depleted.view.actions,{'play'}) and not send(depleted,'discard',{1}))
+    assert(same(depleted.view.actions,{'play','reorder'}) and not send(depleted,'discard',{1}))
     shot('depleted')
     click(G.hand.cards[1])
 elseif mode=='HT' then
@@ -204,6 +204,10 @@ elseif mode=='HT' then
     check('original',plan,1,0,button)
     click(a)
     local fresh=analyze()
+    assert(not twins.view.orders and #fresh.view.orders==1)
+    local swap=fresh.view.orders[1]
+    assert(swap.area=='hand' and swap.round==twins.view.round and same(swap.order,{2,1,3,4,5,6,7,8}))
+    twins.view.orders=fresh.view.orders
     assert(same(fresh.view,twins.view) and send(fresh,'play',{1}))
     assert(pilot.plan().pick==b)
     n=#requests

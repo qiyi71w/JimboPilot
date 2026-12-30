@@ -122,7 +122,7 @@ def launch(args, case):
     anchor = 'SMODS.booted = true'
     if source.count(anchor) != 1:
         raise ValueError('Unexpected Steamodded boot sequence')
-    driver = {'B': 'blind', 'S': 'step', 'Y': 'consume', 'D': 'shop', 'C': 'round'}.get(route, 'main')
+    driver = {'B': 'blind', 'S': 'step', 'Y': 'consume', 'D': 'shop', 'C': 'round', 'O': 'reorder'}.get(route, 'main')
     loader.write_text(source.replace(anchor, anchor + f"\n    dofile(os.getenv('HOME')..'/probe/{driver}.lua')"))
     if route == 'U' or (route == 'B' and mode == 'U'):
         shutil.copytree(ROOT / 'tests/extra', mods / 'ExtraHand')

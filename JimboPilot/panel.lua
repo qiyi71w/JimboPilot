@@ -118,6 +118,11 @@ local function decision(plan,label)
             local waiting=status=='等待就绪' or status=='等待建议'
             text(status,16,83,180,17,waiting and grey or gold)
         end
+    elseif plan.kind=='reorder' then
+        text(plan.label,16,83,70,17,paper,true)
+        local prompt=plan.ready and (plan.from..(plan.from<plan.to and ' 右移至 ' or ' 左移至 ')..plan.to) or '等待就绪'
+        text(prompt,87,83,75,16,plan.ready and grey or gold)
+        text(plan.index..'/'..#plan.steps,164,83,32,16)
     elseif plan.kind=='use' then
         local n=#plan.targets
         local prompt,color='点使用',mint
@@ -233,6 +238,10 @@ local function details(plan)
         return
     end
     if not d then
+        if plan and plan.kind=='reorder' then
+            text(plan.ready and ('第 '..plan.from..' 位拖到第 '..plan.to..' 位') or '等待就绪',12,197,188,17)
+            return
+        end
         if plan and plan.shop then
             text(plan.label,12,175,188,17)
             text('余额 $'..G.GAME.dollars..'   下限 $'..G.GAME.bankrupt_at,12,199,188,16)
