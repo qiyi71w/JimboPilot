@@ -373,7 +373,8 @@ end
 local function run()
     assert(pilot,'manual guidance not available')
     wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
-    G.FPS_CAP=24
+    G.FPS_CAP=tonumber(os.getenv('PROBE_FPS'))
+    note('fps cap',G.FPS_CAP)
     love.window.updateMode(1280,720,{fullscreen=false,vsync=0}); love.resize(1280,720)
     if mode~='N' then pilot.setSource(source) end
     if mode=='L' or mode=='V' or mode=='S' or mode=='HB' or mode=='I' then
