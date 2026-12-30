@@ -1,7 +1,7 @@
 -- Mounted by the isolated loader. Fixtures end before the first request.
 local mode, fps = os.getenv('PROBE_MODE'), tonumber(os.getenv('PROBE_FPS'))
 local suite, effect, rate = mode:sub(1,1), mode:sub(2,2), tonumber(mode:sub(3))
-local key = assert(({S='c_sun',H='c_hanged_man',M='c_hermit',W='c_wheel_of_fortune',E='c_ectoplasm',X='c_hex'})[effect])
+local key = assert(({S='c_sun',H='c_hanged_man',M='c_hermit',W='c_wheel_of_fortune',E='c_ectoplasm',X='c_hex',A='c_ankh'})[effect])
 local guide, step, speed = JimboPilot.guidance, JimboPilot.step, JimboPilot.speed
 local now, path = love.timer.getTime, os.getenv('HOME')..'/evidence/'
 local log = assert(io.open(path..'timing','w'))
@@ -416,6 +416,42 @@ local function shop()
     assert(usage()==1 and gate.accepted==1 and gate.sends==2)
     snapshot('player'); shot('player')
 end
+local function protection(item,req)
+    local held=G.jokers.cards
+    local protected=held[1]
+    protected:set_eternal(true)
+    local pair=refresh()
+    assert(not req.view.areas.jokers.cards[1].eternal and pair.view.areas.jokers.cards[1].eternal)
+    assert(suggest(pair)); instrument(item,guide.plan().executor); shot('protected')
+    local old=authorize(0)
+    protected:set_eternal(false); frames(5)
+    stopped(pair,old); assert(not guide.plan() and gate.sends==0)
+    protected:flip(); wait('concealed',function() return protected.sprite_facing=='back' and speed.ready() end)
+    local hidden=refresh(); protected:set_eternal(true)
+    assert(hidden.view.areas.jokers.cards[1].unknown and same(hidden.view,refresh().view))
+    note('hidden protection equal'); protected:flip()
+    wait('revealed',function() return protected.sprite_facing=='front' and speed.ready() end)
+    local original={unpack(held)}
+    local fresh=refresh(); assert(suggest(fresh))
+    local job=authorize(1); gate.button=assert(guide.target())
+    gate.release(old); gate.hold=nil
+    wait('accepted',function() return gate.accepted==1 end)
+    gate.release(job)
+    wait('settled',function() return speed.ready() and requests[#requests]~=fresh end)
+    assert(usage()==1 and gate.sends==2 and gate.starts==2 and #G.consumeables.cards==0)
+    local chosen
+    for _,j in ipairs(held) do
+        note('survivor',j.ID,j.config.center.key,j.ability.eternal,j.edition and j.edition.key)
+        if effect=='X' and j.edition and j.edition.polychrome or effect=='A' and j~=original[1] and j~=original[2] and j~=original[3] then
+            assert(not chosen); chosen=j.config.center
+        end
+    end
+    assert(chosen and protected.area==G.jokers and not protected.REMOVED)
+    for _,j in ipairs(original) do
+        assert((j.area==G.jokers)==(j==protected or j.config.center==chosen))
+    end
+    shot('settled')
+end
 local function run()
     wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
     G.FPS_CAP=fps
@@ -424,10 +460,14 @@ local function run()
     note('size',love.graphics.getDimensions())
     if suite=='B' then return acorn() end
     if suite=='N' or suite=='U' then return shop() end
-    G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
+    local gold=effect=='X' or effect=='A'
+    G.FUNCS.start_run(nil,{stake=gold and 8 or 1,seed=os.getenv('PROBE_SEED')})
     wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
     assert(speed.request(rate) and speed.current()==rate)
     local item=add_joker(key,nil,true)
+    if gold then
+        for _,id in ipairs({'j_joker','j_half','j_sly'}) do add_joker(id,nil,true):set_eternal(false) end
+    end
     frames(12)
     input('click',G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'))
     wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
@@ -438,6 +478,7 @@ local function run()
     wait('first',function() return requests[1] end)
     local req=requests[1]
     local info=assert(req.view.areas.consumeables.cards[1].use)
+    if gold then return protection(item,req) end
     assert(info.min==(#slots>0 and 1 or 0) and info.max==({S=3,H=2,M=0})[effect])
     assert(info.area==(#slots>0 and 'hand' or 'none') and not not info.remove==(effect=='H'))
     assert(suggest(req))

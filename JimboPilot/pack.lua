@@ -136,13 +136,6 @@ function pack.view(point,view)
     end
     if any then view.actions[#view.actions+1]=point.shop and 'open' or 'pick' end
     if point.pack then
-        for area,list in pairs(point.areas) do
-            if area=='jokers' or area=='consumeables' then
-                for i,card in ipairs(list) do
-                    if point.members[card] then shop.stickers(view.areas[area].cards[i],card) end
-                end
-            end
-        end
         view.choices=point.choices
         if point.skipShown and point.skip.config.button=='skip_booster' then view.actions[#view.actions+1]='pass' end
     end

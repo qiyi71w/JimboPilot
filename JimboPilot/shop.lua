@@ -65,7 +65,7 @@ function shop.capture(point)
             local face = cardView(card,not held,held)
             if not face.unknown then
                 if held or name=='shop_jokers' then face.reason=restriction(card,not held) end
-                stickers(face,card)
+                if not held then stickers(face,card) end
                 face.slots = card.ability.card_limit
                 face.extra = card.ability.extra_slots_used
             end
@@ -111,7 +111,7 @@ function shop.view(point,view)
             local item,face = view.areas[name].cards[i],point.offers[card]
             if not face.unknown then
                 item.blocked = face.reason
-                stickers(item,card)
+                if name:sub(1,5)=='shop_' then stickers(item,card) end
                 if name=='shop_jokers' then
                     item.canBuy = not face.reason
                     buy = buy or item.canBuy

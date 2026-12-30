@@ -27,7 +27,10 @@ local function cardView(card, shop, held)
         return result
     end
     result.key = card.config.center.key
-    if held then result.sell = card.sell_cost end
+    if held then
+        result.sell = card.sell_cost
+        scene.shop.stickers(result,card)
+    end
     if result.key ~= 'm_stone' and card.base then
         result.rank, result.suit = card.base.value, card.base.suit
     end
@@ -210,9 +213,17 @@ function scene.capture(phase)
         local area = G[name]
         if displayed(name,phase) and area and area.cards then
             local list = {area=area}
+            -- Shop and pack already retain these facts in their offer snapshots.
+            local inventory = name=='jokers' or name=='consumeables'
+            if inventory and phase~='shop' and phase~='pack' then list.terms={} end
             for i, card in ipairs(area.cards) do
                 list[i] = card
                 point.members[card] = revealed(card)
+                if list.terms and point.members[card] then
+                    local terms={}
+                    scene.shop.stickers(terms,card)
+                    list.terms[card]=terms
+                end
             end
             point.areas[name] = list
         end
@@ -237,6 +248,11 @@ function scene.current(point,action)
     for name,list in pairs(point.areas) do
         local area = G[name]
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
+        if list.terms then
+            for card,terms in pairs(list.terms) do
+                if not revealed(card) or not scene.shop.sameStickers(terms,card) then return false end
+            end
+        end
         if name == 'hand' and point.faces then
             if not scene.hand.current(point,area) then return false end
         end
