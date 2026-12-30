@@ -99,9 +99,31 @@ run --restart "$RUNS/$I_RUN/.local/share/love/Balatro/settings.jkr" B-IR-24
 - I：第八底注，五张小丑牌、两张消耗牌和五张出牌目标。对照 `inventory`、`consumable` 与移走面板后的 `uncovered`。分别隐藏精简计时和完整战绩，滚轮放大至 110%，拖至右下角锁定，尝试移动及缩放。在 1280×720、1024×768、1600×900 间切换，检查 `locked`、`narrow`、`hidden-narrow`、`restored-narrow`、`large`、`returned`。
 - IR：仅复制游戏设置和独立偏好。核对 `restart`、`restart-narrow`、`restart-full` 的位置、锁、大小与两组字段。点隐藏指引和复位，检查 `reset` 位置、100% 和解锁状态，再显示指引、收起并手选盲注。不能恢复上次的目标。
 
+## 单步出牌和弃牌
+
+按[隔离客户端](#隔离客户端)准备 `GAME`、`CACHE`、`RUNS` 和 `run` 函数。失焦用例还需 `xwininfo`。沿用默认种子，使用全新隔离档案。每条命令中的每个用例都单独启动客户端。示例中 `4-12` 表示 4×、12 FPS 上限，不是实测帧率。
+
+```sh
+run S-MP1-24 S-AP1-24 S-MD1-24 S-AD1-24
+run S-Cuts1-24 S-Gestures1-24 S-Draw1-24 S-Score1-24
+run S-Guard1-24 S-Early1-24 S-Reply1-24 S-Pause1-24 S-Menu1-24 S-Exit1-24
+for sample in 1-24 4-24 4-12; do
+    run --jobs 1 S-Race"$sample" S-Race"$sample"
+done
+```
+
+- `MP`、`MD` 是窗口手动对照，`AP`、`AD` 是单步。先在无来源时按 F9，再连接隔离建议源。误选第 5 张，目标为第 1、2 张。对比实际选中对象、提交数和补牌后的 `request*.json`。出牌后应剩 3 手、4 弃、16 分，弃牌后应剩 4 手、3 弃、0 分。下一建议不能自行执行。
+- `Cuts`、`Gestures` 在首步前、纠错和选牌途中、选齐后用窗口点击、短按、右键、拖动和急停接管。另让 1 秒和 5 秒的旧任务到期。`Draw`、`Score` 在提交后的补牌和计分中操作，检查锁内停止和解锁后的手选。
+- `Guard` 暂时禁用确认，随后摘除节点、切换公开盲注状态、改变余额、使原牌离区后重现、改变选择、关闭助手、延迟建议。`Early` 在纠错前更换确认目标，`Reply` 只在迟到结果交回时替换确认回调。`Pause`、`Menu`、`Exit` 覆盖菜单按下到打开、失焦、原局面与改变选择的对照、暂停中停止、重开和回主菜单。
+- `Race` 在选齐时右键、按 F10 并在同一窗口回调释放旧任务。另用客户端内注入在最后复核后停止，在同目标重新分析、重新授权后唤醒旧任务，并让新授权等待临时锁，最后在游戏写入出牌张数后立即停止。窗口输入与内部注入分开记录。前者不能证明物理按键延迟，后者不能代替窗口按键。
+
+检查每次 `evidence/result` 为 `ok`，并核看 `evidence/timing` 的序号、帧、单调时钟、输入、授权、任务、派发、原生调用和资源。`Race` 用 640×360 窗口，其他用例为 960×540。用 `initial` 到 `final` 的帧数差除以时间差检查实际帧率；主机繁忙时，两个上限未必能分出高低。
+
+`native out` 的增量是游戏已接受的张数，不能用回调返回值代替。旧任务的 `old wake` 后只能有 `blocked`。`final` 后仍要能手选。截图在该次运行的 `.local/share/love/Balatro/` 下，对照 `wrong.png`、`running.png`、`stop.png`、`pending.png`、`confirmed.png`、`settled.png` 与 `player.png` 检查目标和实际提示。
+
 ## 单步、暂停与调速联验
 
-先跑[单步出牌和弃牌](features/step.md#隔离验证)的手动、单步和接管对照。再用下方定向检查中 `X-X-24` 保存的原版 2× 设置启动 `J`。用 `--restart` 时，以 `timing` 的 `runtime` 行中游戏实际读到的倍率为准，`trial.json` 中的 `native` 是新建档案的默认值。用例名末尾是面板选择的倍率和帧率上限。`Restart` 则只检查原值，不选档。
+先跑[单步出牌和弃牌](#单步出牌和弃牌)的手动、单步和接管对照。再用下方定向检查中 `X-X-24` 保存的原版 2× 设置启动 `J`。用 `--restart` 时，以 `timing` 的 `runtime` 行中游戏实际读到的倍率为准，`trial.json` 中的 `native` 是新建档案的默认值。用例名末尾是面板选择的倍率和帧率上限。`Restart` 则只检查原值，不选档。
 
 ```sh
 joint() { run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" "$@"; }
