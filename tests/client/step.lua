@@ -27,27 +27,17 @@ local function shot(label)
     note('capture',label,guide.status)
     love.graphics.captureScreenshot(label..'.png'); frames(2)
 end
-local function center(node)
-    if not node then return 0,0 end
-    local g=love.graphics
-    g.push(); g.origin(); node:translate_container(); prep_draw(node,1)
-    local x,y=g.transformPoint(node.VT.w/2,node.VT.h/2)
-    g.pop(); g.pop(); return x,y
-end
+local center,windowInput=assert(loadfile(os.getenv('HOME')..'/probe/window_input.lua'))(save,wait,frames)
 local function input(action,node,other)
     local key=type(node)=='string'
-    local x,y=center(not key and type(node)=='table' and node)
-    local tx,ty=center(action=='drag' and other)
-    if type(node)=='number' then x,y=node,other end
+    local x,y,tx,ty=0,0,0,0
+    if type(node)=='table' then x,y=center(node)
+    elseif type(node)=='number' then x,y=node,other end
+    if action=='drag' then tx,ty=center(other) end
     clicks=clicks+1
     note('send',clicks,action,key and node or x,y)
-    save('click'..clicks,JSON.encode({choice=key and node or action,x=x,y=y,action=action,step=true,hold=key and other or .12,
-        toX=tx,toY=ty,DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
-    wait('done '..clicks,function()
-        local f=io.open(dir..'done'..clicks)
-        if f then f:close(); return true end
-    end)
-    frames(2)
+    windowInput(clicks,{choice=key and node or action,x=x,y=y,action=action,step=true,hold=key and other or .12,
+        toX=tx,toY=ty})
 end
 local function source(view,reply)
     requests[#requests+1]={view=view,reply=reply}

@@ -28,23 +28,14 @@ local function shot(label)
     note('capture',label,guide.status)
     love.graphics.captureScreenshot(label..'.png'); frames(2)
 end
+local center,windowInput=assert(loadfile(os.getenv('HOME')..'/probe/window_input.lua'))(save,wait,frames)
 local function input(action,target)
     local x,y=0,0
-    if type(target)=='table' then
-        local g=love.graphics
-        g.push(); g.origin(); target:translate_container(); prep_draw(target,1)
-        x,y=g.transformPoint(target.VT.w/2,target.VT.h/2)
-        g.pop(); g.pop()
-    end
+    if type(target)=='table' then x,y=center(target) end
     clicks=clicks+1
     note('window',clicks,action,type(target)=='table' and target.ID or target,x,y)
-    save('click'..clicks,JSON.encode({choice=action=='key' and target or action,action=action,step=true,
-        x=x,y=y,hold=.12,DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
-    wait('done '..clicks,function()
-        local f=io.open(path..'done'..clicks)
-        if f then f:close(); return true end
-    end)
-    frames(2)
+    windowInput(clicks,{choice=action=='key' and target or action,action=action,step=true,
+        x=x,y=y,hold=.12})
 end
 local function click(card)
     local before=not not card.highlighted

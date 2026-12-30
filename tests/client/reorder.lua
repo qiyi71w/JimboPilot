@@ -28,12 +28,7 @@ local function shot(label)
     note('capture',label,guide.status)
     love.graphics.captureScreenshot(label..'.png'); frames(2)
 end
-local function center(node)
-    local g=love.graphics
-    g.push(); g.origin(); node:translate_container(); prep_draw(node,1)
-    local x,y=g.transformPoint(node.VT.w/2,node.VT.h/2)
-    g.pop(); g.pop(); return x,y
-end
+local center,windowInput=assert(loadfile(os.getenv('HOME')..'/probe/window_input.lua'))(save,wait,frames)
 local function input(action,target,dest)
     local x,y,tx,ty=0,0,0,0
     if action=='panel' then x,y=855,385
@@ -44,13 +39,8 @@ local function input(action,target,dest)
     end
     clicks=clicks+1
     note('input',clicks,action,type(target)=='table' and target.ID or target,x,y,tx,ty)
-    save('click'..clicks,JSON.encode({choice=action=='key' and target or action,step=true,action=action,
-        x=x,y=y,toX=tx,toY=ty,hold=.12,DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
-    wait('done '..clicks,function()
-        local f=io.open(dir..'done'..clicks)
-        if f then f:close(); return true end
-    end)
-    frames(2)
+    windowInput(clicks,{choice=action=='key' and target or action,step=true,action=action,
+        x=x,y=y,toX=tx,toY=ty,hold=.12})
 end
 local function ids(cards)
     local out={}

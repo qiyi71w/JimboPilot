@@ -25,22 +25,12 @@ local function frames(n) for i=1,n do coroutine.yield() end end
 -- Default 1280x720 controls; moved or scaled layouts supply their own points.
 local toggle={1232,234}
 local controls={expand=toggle,compact=toggle,analyze={1213,381}}
+local center,windowInput=assert(loadfile(os.getenv('HOME')..'/probe/window_input.lua'))(save,wait,frames)
 local function input(choice,x,y,hold,gesture,toX,toY)
     if x==nil then x,y=unpack(controls[choice]) end
     clicks = clicks+1
     note('window',clicks,choice,x,y)
-    save('click'..clicks,JSON.encode({choice=choice,x=x,y=y,hold=hold,action=hold and 'key' or gesture or 'click',toX=toX,toY=toY,
-        DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
-    wait('done '..choice,function()
-        local f=io.open(dir..'done'..clicks)
-        if f then f:close(); return true end
-    end)
-end
-local function center(node)
-    local g=love.graphics
-    g.push(); g.origin(); node:translate_container(); prep_draw(node,1)
-    local x,y=g.transformPoint(node.VT.w/2,node.VT.h/2)
-    g.pop(); g.pop(); return x,y
+    windowInput(clicks,{choice=choice,x=x,y=y,hold=hold,action=hold and 'key' or gesture or 'click',toX=toX,toY=toY},'done '..choice)
 end
 local function source(view,reply)
     note('request',#requests+1,view.phase,view.blind)

@@ -27,26 +27,17 @@ local function shot(name)
     note('capture',name,guide.status)
     love.graphics.captureScreenshot(name..'.png'); frames(2)
 end
+local center,windowInput=assert(loadfile(os.getenv('HOME')..'/probe/window_input.lua'))(save,wait,frames)
 local function input(target,py,drag)
     local key=type(target)=='string'
     local x,y=0,0
     if py then x,y=target,py
-    elseif not key then
-        local g=love.graphics
-        g.push(); g.origin(); target:translate_container(); prep_draw(target,1)
-        x,y=g.transformPoint(target.VT.w/2,target.VT.h/2)
-        g.pop(); g.pop()
-    end
+    elseif not key then x,y=center(target) end
     serial=serial+1
     note('send window',serial,target,x,y)
-    save('click'..serial,JSON.encode({choice=key and target or 'click',action=key and 'key' or drag and 'drag' or 'click',
+    windowInput(serial,{choice=key and target or 'click',action=key and 'key' or drag and 'drag' or 'click',
         toX=920,toY=490,
-        x=x,y=y,hold=.1,step=true,DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
-    wait('window '..serial,function()
-        local f=io.open(dir..'done'..serial)
-        if f then f:close(); return true end
-    end)
-    frames(2)
+        x=x,y=y,hold=.1,step=true},'window '..serial)
 end
 local function source(view,reply)
     requests[#requests+1]={view=view,reply=reply}
