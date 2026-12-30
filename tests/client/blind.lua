@@ -22,10 +22,10 @@ local function wait(label, predicate)
     note(label,G.STATE,G.SETTINGS.profile,pilot.status,speed.current(),#requests)
 end
 local function frames(n) for i=1,n do coroutine.yield() end end
-local function input(choice,x,y,hold)
+local function input(choice,x,y,hold,gesture,toX,toY)
     clicks = clicks+1
     note('window',clicks,choice,x,y)
-    save('click'..clicks,JSON.encode({choice=choice,x=x,y=y,hold=hold,action=hold and 'key' or 'click',
+    save('click'..clicks,JSON.encode({choice=choice,x=x,y=y,hold=hold,action=hold and 'key' or gesture or 'click',toX=toX,toY=toY,
         DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
     wait('done '..choice,function()
         local f=io.open(dir..'done'..clicks)
@@ -195,6 +195,37 @@ local function failures(req,select)
     frames(4); assert(not pilot.target() and not reply(req,'select','Small',2))
     return analyze()
 end
+local closedPending, releases, panelDown = false, 0, false
+local function closeDuringDraw()
+    local discards=G.GAME.current_round.discards_left
+    local count,initial=#requests,releases
+    input('drag off panel',1216,270,nil,'drag',center(G.hand.cards[1]))
+    assert(panelDown and releases==initial and #G.hand.highlighted==0 and not G.CONTROLLER.dragging.target)
+    for i=1,5 do input('card',center(G.hand.cards[i])) end
+    assert(#G.hand.highlighted==5)
+    input('discard',center(G.buttons:get_UIE_by_ID('discard_button')))
+    wait('drawing',function() return G.STATE==G.STATES.DRAW_TO_HAND end)
+    local before=releases
+    input('queue 4x',1155,270,nil,'quick')
+    wait('4x registered',function() return speed.pending==4 end)
+    assert(speed.current()==2 and not speed.ready())
+    love.graphics.captureScreenshot('pending.png')
+    input('disable',1216,349,nil,'quick')
+    wait('closed',function() return not pilot.enabled end)
+    assert(closedPending and releases==before and not speed.pending and not speed.override)
+    wait('disabled and ready',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
+    assert(G.GAME.current_round.discards_left==discards-1 and not speed.pending and speed.current()==2)
+    assert(#requests==count and #G.hand.highlighted==0)
+    -- Newly dealt cards are still sliding to their sorted positions at unlock.
+    frames(18)
+    local card=G.hand.cards[1]
+    input('card',center(card))
+    frames(24)
+    note('manual selection',#G.hand.highlighted,card.highlighted,speed.current(),speed.pending,pilot.enabled)
+    assert(releases==before+1 and #G.hand.highlighted==1 and card.highlighted)
+    assert(not speed.override and not speed.pending and not pilot.enabled)
+    shot('disabled-selection')
+end
 local function shop(req)
     local card=G.hand.cards[1]
     local count=#requests
@@ -340,12 +371,38 @@ local function run()
     wait('hand',function() return requests[#requests].view.phase=='hand' end)
     assert(#G.hand.cards>0 and not pilot.target() and not reply(req,'skip','Small',2))
     if mode=='S' then shop(requests[#requests]) end
+    if mode=='D' then closeDuringDraw() end
+end
+if mode=='D' then
+    local press,release=love.mousepressed,love.mousereleased
+    local native=Controller.L_cursor_release
+    function Controller:L_cursor_release(x,y,...)
+        releases=releases+1
+        note('native release',clicks,x,y,self.locked,self.dragging.target~=nil)
+        return native(self,x,y,...)
+    end
+    function love.mousereleased(x,y,...)
+        note('window up',clicks,x,y)
+        return release(x,y,...)
+    end
+    function love.mousepressed(x,y,...)
+        note('window down',clicks,x,y,love.mouse.isDown(1),G.CONTROLLER.hovering.target==G.hand.cards[1])
+        if x==1216 and y==270 then panelDown=love.mouse.isDown(1) end
+        if speed.pending then
+            note('pressed while pending',x,y,G.STATE,speed.pending,speed.current(),speed.ready())
+            closedPending=speed.pending==4 and not speed.ready() and not love.mouse.isDown(1)
+        end
+        return press(x,y,...)
+    end
 end
 local task=coroutine.create(run)
 local update=love.update
 function love.update(dt)
     update(dt)
     if coroutine.status(task)=='dead' then return end
+    if closedPending and (speed.current()~=2 or speed.pending) then
+        save('result','old speed survived close'); love.event.quit(); return
+    end
     local ok,err=coroutine.resume(task)
     if not ok or coroutine.status(task)=='dead' then
         save('result',ok and 'ok' or debug.traceback(task,tostring(err)))

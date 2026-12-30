@@ -113,8 +113,11 @@ end
 local press, release = love.mousepressed, love.mousereleased
 function love.mousepressed(x,y,b,...)
     local i = hit(x,y)
+    -- Balatro defers press until after the event pump. A same-frame release
+    -- may already have run; only a still-down button owns a future release.
+    held[b] = nil
+    if love.mouse.isDown(b) then held[b] = i ~= nil end
     if not i then return press(x,y,b,...) end
-    held[b] = true
     if b ~= 1 then return end
     if i == 5 then guidance.toggle()
     elseif i == 4 and speed.supported then guidance.analyze()
@@ -122,6 +125,8 @@ function love.mousepressed(x,y,b,...)
 end
 
 function love.mousereleased(x,y,b,...)
-    if not held[b] then return release(x,y,b,...) end
+    local panel = held[b]
     held[b] = nil
+    if panel or (panel == nil and hit(x,y)) then return end
+    return release(x,y,b,...)
 end

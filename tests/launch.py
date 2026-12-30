@@ -24,17 +24,24 @@ def window_input(home, event, number, env):
         y = 137
     prefix = home / 'evidence' / f'window{number}'
     # The one-card draw is shorter than a full-window PNG encode on some hosts.
-    if event['choice'] != '4x':
+    quick = event.get('action') == 'quick'
+    if not quick and event['choice'] != '4x':
         sp.run(['import', '-window', window, f'{prefix}-before.png'], check=True, env=env)
     table = event['choice'] in ('blind', 'card', 'discard') or 'action' in event
     if event.get('action') == 'key':
         args = ['keydown', event['choice'], 'sleep', str(event['hold']), 'keyup', event['choice']]
     else:
-        args = ['mousemove', '--window', window, str(x), str(y), 'sleep', '.20' if table else '0',
-                'mousedown', '1', 'sleep', '.12', 'mouseup', '1']
+        args = ['mousemove', '--window', window, str(x), str(y), 'sleep', '.20' if table and not quick else '0',
+                'mousedown', '1']
+        if event.get('action') == 'drag':
+            args += ['sleep', '.35', 'mousemove', '--window', window, str(round(event['toX'])), str(round(event['toY'])), 'sleep', '.35']
+        elif not quick:
+            args += ['sleep', '.12']
+        args += ['mouseup', '1']
     sp.run(['xdotool', 'windowfocus', window, *args], check=True, env=env)
-    time.sleep(.12)
-    if event['choice'] != 'discard':
+    if not quick:
+        time.sleep(.12)
+    if not quick and event['choice'] != 'discard':
         sp.run(['import', '-window', window, f'{prefix}-after.png'], check=True, env=env)
     if 'action' in event:
         (home / 'evidence' / f'done{number}').touch()
