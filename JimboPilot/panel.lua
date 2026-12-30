@@ -103,9 +103,15 @@ end
 
 local function decision(plan,label)
     box(10,64,192,38,well)
+    if plan and (plan.kind=='select' or plan.kind=='skip' or plan.kind=='cash') and not plan.ready then
+        label,plan=plan.label,nil
+    end
     if not plan then
         local status=guide.status or '等待就绪'
-        if label then
+        if label and G.STATE==G.STATES.BLIND_SELECT and utf8.len(label)>7 then
+            text(label,16,83,138,19,paper,true)
+            text('等待',158,83,38,16,gold)
+        elseif label then
             text(label,16,83,100,19,paper,true)
             text(status,120,83,76,16,gold)
         else
@@ -202,7 +208,11 @@ local pages=setmetatable({},{__mode='k'})
 local function details(plan)
     local d=plan and plan.details
     if not d then
-        local step=plan and (not plan.ready and '等待就绪' or plan.cancel and '取消红叉标出的牌'
+        local step=plan and (not plan.ready and '等待就绪'
+            or plan.kind=='cash' and '点击'..localize('b_cash_out')..'按钮'
+            or plan.kind=='select' and '点击选择按钮'
+            or plan.kind=='skip' and '点击跳过盲注按钮'
+            or plan.cancel and '取消红叉标出的牌'
             or plan.pick and '选择金框标出的牌' or plan.targets and '点击'..plan.label..'按钮' or '点击金框中的按钮')
         if step then text(step,12,197,188,17) end
         return

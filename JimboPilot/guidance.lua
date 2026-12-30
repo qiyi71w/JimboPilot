@@ -68,7 +68,7 @@ local function receive(token, result)
     if token.revision and type(rev) == 'number' and rev <= token.revision then return false end
     if type(result) ~= 'table' or result.protocol ~= 1 then return clear('建议版本不兼容') end
     if type(rev) ~= 'number' or rev % 1 ~= 0 or rev < 1 then return clear('建议格式错误') end
-    if scene.ready(point.phase) then
+    if point.select or point.cash or scene.ready(point.phase) then
         local reason = scene.validate(point)
         if reason then return clear(reason) end
     end
@@ -76,11 +76,12 @@ local function receive(token, result)
     local a = result.action
     if a == nil then return clear('暂无建议') end
     if type(a) ~= 'table' then return clear('建议不可用') end
-    if point.phase == 'hand' then
+    if scene.round.owns(a.kind) and (point.select or point.cash) then
+        action = scene.round.bind(point,a)
+        if not action then return clear('建议不可用') end
+    elseif point.phase == 'hand' then
         action = scene.hand.bind(point,a)
         if not action then return clear('建议不可用') end
-    elseif point.phase == 'blind' and a.blind == point.blind and (a.kind=='select' or a.kind=='skip') and point[a.kind] then
-        action = {kind=a.kind, node=point[a.kind], label=(a.kind=='select' and '选择' or '跳过')..point.name}
     else return clear('建议不可用') end
     if action.kind~='discard' then action.details=details(result.details) end
     guidance.elapsed = love.timer.getTime()-token.start
@@ -123,6 +124,16 @@ end
 
 local function check()
     local ready = not not scene.ready(point.phase)
+    if (point.select or point.cash) and (not action or scene.round.owns(action.kind)) then
+        local reason = scene.validate(point)
+        if reason then clear(reason); return end
+        if action then
+            scene.round.refresh(point,action,ready)
+            guidance.status = action.ready and action.label or '等待就绪'
+            if action.ready or point.started then return action end
+        else guidance.status = ready and request.waiting or '等待就绪' end
+        return
+    end
     if action and point.phase == 'hand' then
         local reason = scene.hand.refresh(action,ready)
         if reason then clear(reason); return end
@@ -130,12 +141,6 @@ local function check()
         return action
     end
     if not ready then guidance.status = '等待就绪'; return end
-    local reason = scene.validate(point)
-    if reason then clear(reason); return end
-    if action then
-        guidance.status, action.ready = action.label, true
-        return action
-    end
     if request then guidance.status = request.waiting end
 end
 
@@ -157,7 +162,7 @@ end
 -- request always binds a different action even for identical targets.
 function guidance.claim()
     local plan = guidance.plan()
-    if plan and plan.executor then
+    if plan and plan.executor and (not scene.round.owns(plan.kind) or plan.ready) then
         point.started = true
         return plan
     end
@@ -192,8 +197,11 @@ function guidance.update()
     if not point then return clear(reason) end
     local last = history[#history]
     if not last or last.phase ~= phase or last.blind ~= point.blind or last.ante ~= point.ante or last.round ~= point.round then
-        history[#history+1] = {phase=phase,blind=point.blind,ante=point.ante,round=point.round}
+        last = {phase=phase,blind=point.blind,ante=point.ante,round=point.round}
+        history[#history+1] = last
     end
+    if point.select then last.rule, last.tag = point.choices[point.blind].key, point.tagKey end
+    if point.cash then last.payout = point.payout end
     ask()
     if request then check() end
 end
