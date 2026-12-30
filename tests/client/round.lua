@@ -27,7 +27,7 @@ local function shot(name)
     note('capture',name,guide.status)
     love.graphics.captureScreenshot(name..'.png'); frames(2)
 end
-local function input(target,py)
+local function input(target,py,drag)
     local key=type(target)=='string'
     local x,y=0,0
     if py then x,y=target,py
@@ -39,7 +39,8 @@ local function input(target,py)
     end
     serial=serial+1
     note('send window',serial,target,x,y)
-    save('click'..serial,JSON.encode({choice=key and target or 'click',action=key and 'key' or 'click',
+    save('click'..serial,JSON.encode({choice=key and target or 'click',action=key and 'key' or drag and 'drag' or 'click',
+        toX=920,toY=490,
         x=x,y=y,hold=.1,step=true,DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
     wait('window '..serial,function()
         local f=io.open(dir..'done'..serial)
@@ -312,6 +313,32 @@ local function guard(req,kind,node,name)
     assert(step.status=='已停止')
     return req
 end
+-- Cancel with a bound plan, then cancel and accept while awaiting a reply.
+local function presses(req,kind,node,name)
+    local plan,accepted=guide.plan(),gate.accepted
+    local function gesture(cancel)
+        gate.manual,gate.held,gate.beforePress=req,0,#requests
+        input(node,nil,cancel)
+        assert(not gate.manual and gate.held>=2 and not G.CONTROLLER.is_cursor_down)
+        note('held frames',name,gate.held,cancel and 'cancel' or 'accept')
+        gate.held=nil
+        assert(not offer(req,kind,10))
+        if cancel then assert(gate.accepted==accepted) end
+    end
+    local n=#requests
+    gesture(true)
+    assert(#requests==n and guide.plan()==plan and guide.target()==node)
+    shot(name..'-retained')
+    guide.analyze()
+    req=decision(req.view.phase,req)
+    assert(#requests==n+1 and not guide.plan())
+    gesture(true)
+    local fresh=decision(req.view.phase,req)
+    assert(#requests==n+2 and same(req.view,fresh.view) and not guide.plan())
+    req=fresh
+    gesture(false)
+    return req
+end
 local function act(req,kind,phase)
     if case=='G' then req=hiddenPair(req,kind) end
     local node=button(req,kind)
@@ -330,6 +357,7 @@ local function act(req,kind,phase)
         gate.manual=req
         input(node)
         assert(not gate.manual,'manual press not observed')
+    elseif case=='P' then req=presses(req,kind,node,name)
     elseif case=='G' then req=guard(req,kind,node,name)
     elseif case=='R' then stale=race(req,kind,node,name)
     else input('F9') end
@@ -348,7 +376,8 @@ local function act(req,kind,phase)
     assert(not offer(req,kind,2) and not guide.target())
     local nextReq=decision(phase,req)
     assert(not step.pending and not offer(req,kind,3))
-    local count=(case=='M' or case=='G') and 0 or 1
+    if case=='P' then assert(requests[#requests-1]==req) end
+    local count=(case=='M' or case=='G' or case=='P') and 0 or 1
     local grants=case=='G' and 5 or case=='R' and 3 or count
     assert(gate.accepted==accepted+1 and gate.sent==sent+count and gate.started==started+grants)
     if stale or case=='W' then
@@ -573,6 +602,14 @@ function love.update(dt)
         end
         note('manual cash waiting',guide.status,step.status,G.GAME.dollars)
         assert(guide.status=='等待就绪' and not guide.target() and not guide.elapsed and not step.start())
+    end
+    if gate.held and G.CONTROLLER.is_cursor_down then
+        local down=G.CONTROLLER.cursor_down.target
+        assert((down.config.button_UIE or down)==gate.target)
+        gate.held=gate.held+1
+        note('holding',gate.target,gate.kind,#requests,guide.status)
+        assert(#requests==gate.beforePress,'new request during a native press')
+        if gate.held==2 then love.graphics.captureScreenshot('press-'..seq..'.png') end
     end
     if gate.manual and G.CONTROLLER.is_cursor_down then
         assert(not offer(gate.manual,gate.kind,9) and not guide.target() and not step.start())

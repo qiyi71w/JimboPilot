@@ -86,7 +86,7 @@ local function enter()
         start(self,args)
         G.GAME.dollars=40; level_up_hand(nil,'High Card',true,99)
         if suite=='History' then add_joker('c_hermit',nil,true) end
-        if spectral then
+        if spectral or suite=='Order' then
             for _,key in ipairs({'j_joker','j_juggler','j_sly'}) do add_joker(key,nil,true) end
         end
     end
@@ -565,8 +565,47 @@ local function gold(card)
     return v
 end
 
+local function reorder(name)
+    local req=requests[#requests]
+    local area=G[name]
+    local a,b,c=area.cards[1],area.cards[2],area.cards[3]
+    local pack,choices=G.pack_cards.cards[1],G.GAME.pack_choices
+    local starts=gate.starts
+    local order={kind='reorder',area=name,moves={{card=1,to=3}}}
+    assert(req.view.areas[name].reorder and reply(req,order))
+    wait('ready '..name,function() return guide.plan().ready end)
+    local plan=guide.plan()
+    assert(plan.card==a and plan.to==3)
+    local executor=plan.executor
+    local send=executor.send
+    local sent=false
+    function executor.send(s,action)
+        assert(not sent and action==plan and action.card==a and gate.starts==starts+1)
+        state('move dispatch',gate.ticket,name,a.ID,action.from,action.to)
+        sent=true
+        return send(s,action)
+    end
+    state('move',name,a.ID,b.ID,c.ID,pack.ID)
+    shot(name..'-move')
+    assert(area.cards[1]==a and gate.starts==starts)
+    input('F9')
+    wait('landed '..name,function() return requests[#requests]~=req and speed.ready() end)
+    gate.release(gate.ticket)
+    frames(12)
+    executor.send=send
+    assert(sent and gate.starts==starts+1 and gate.calls==1 and not step.pending and not guide.plan())
+    assert(not reply(req,{kind='pick',slot=1,cards={1,2}},2))
+    assert(area.cards[1]==b and b.rank==1 and area.cards[2]==c and c.rank==2 and area.cards[3]==a and a.rank==3)
+    assert(G.pack_cards.cards[1]==pack and choices==G.GAME.pack_choices)
+    local v=requests[#requests].view
+    assert(v.phase=='pack' and v.choices==choices and v.dollars==req.view.dollars and #v.packs==1)
+    local last=v.orders[#v.orders]
+    assert(last.area==name and table.concat(last.order,',',1,3)=='2,3,1')
+    state('ordered',name,b.ID,c.ID,a.ID,pack.ID)
+    shot(name..'-landed')
+end
 local function run()
-    local routes={Normal={pick=true,pass=true,sun=true,remove=true,standard=true,double=true},
+    local routes={Normal={pick=true,pass=true,sun=true,remove=true,standard=true,double=true},Order={remove=true},
         Manual={pick=true,pass=true,sun=true,remove=true}, Guard={pick=true,sun=true}, History={sun=true},
         Unclear={open=true,pick=true,pass=true,sun=true}, Window={pick=true,pass=true,sun=true,remove=true},
         Race={pick=true,pass=true,sun=true,remove=true}, Gold={terms=true,ankh=true,hex=true}}
@@ -594,6 +633,10 @@ local function run()
     assert(quote.size==#v.areas.pack_cards.cards and quote.choices==v.choices)
     if suite=='History' then v.packs[1].card.key='changed'; v.packs[1].price=999 end
     local card,box=G.pack_cards.cards[1],G.booster_pack
+    if suite=='Order' then
+        reorder('jokers'); reorder('hand')
+        v=requests[#requests].view
+    end
     local original,suits={},{}
     for i,c in ipairs(G.hand.cards) do original[i]=c; suits[c]=c.base.suit end
     if suite=='Gold' then v=gold(card)

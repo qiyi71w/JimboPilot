@@ -224,6 +224,7 @@ run D-{Full,Move}_sell1-24 D-{Orange,Gold,Unclear}_buy1-24
 ```bash
 run K-{Manual,Normal,Window}_{pick,pass,sun,remove}1-24
 run K-Normal_{double,standard}1-24 K-Guard_{pick,sun}1-24 K-History_sun1-24
+run K-Order_remove1-24
 run K-Gold_{terms,ankh,hex}1-24
 run K-Unclear_{open,pick,pass,sun}1-24
 for sample in 1-24 4-24 4-12; do
@@ -236,6 +237,8 @@ done
 - `Guard` 核对未开包与背面目标的成对请求、费用和选择数变化、候选张数和次数上限、按钮重建、对象离区重入、两包同面牌及旧任务。`History` 先重掷再用库存隐者，检查三类历史及请求副本。`Unclear` 只在同步回执检查时遮住一项原生证据，同帧恢复；自然结算后 F9、F10 和旧任务仍不能补交。
 - 金注 `Gold_terms` 核对待选、确认时的租金与易腐轮数，分别改变租金和轮数，旧授权不得提交。`Gold_ankh` 和 `Gold_hex` 改变背面及正面小丑牌的永恒状态，核对请求、撤权和重新授权后的实际保留、移除、复制或版本变化。
 
+`K-Order_remove1-24` 在秘术包内分别移动小丑牌和手牌，再用倒吊人。每次移动和最后的使用各需一次新授权。核对 `move`、`ordered`、`effect targets` 和牌组后效：原第 1 张移到第 3 位，移除的是新顺序前两张。重排不花选取次数，也不重复扣包价。
+
 ## 选盲、跳盲与回合收款
 
 选盲的 `blinds` 按公开顺序给出分数要求 `required`、过关基础奖励 `reward` 和可见标签 `tag`。轨道标签已揭示时还给出 `orbitalHand`。`phase='cash'` 且 `actions` 含 `cash` 时可以回复 `{kind='cash'}`。`payout` 是实际可领总额，`reward` 仅是盲注奖励；获救时没有达标分数。历史里的 `rule`、`tag` 记录选盲时看到的规则和跳过选项，`payout` 记录结算金额。出现选项不表示已经执行。
@@ -244,6 +247,7 @@ done
 
 ```sh
 run C-MM1-24 C-MA1-24 C-LM1-24 C-LA1-24
+run C-MP1-24 C-LP1-24
 run C-MG4-24 C-LG4-24
 for speed in 1-24 4-24 4-12; do
     run C-MR"$speed" C-LR"$speed" C-MR"$speed" C-LR"$speed"
@@ -265,6 +269,7 @@ run C-MU1-24 C-LU1-24 C-CU1-24
 
 - H、D、K 分别核对 Handy、Garbage、Skip 的原生提示。改变计数后，旧授权必须撤销；隐藏金额的成对请求应相同。重新揭示后再次授权，核对入账。
 - T 从游戏教程入口开始，通过窗口略过各段提示、打完小盲注、提现、离店。核对未开放的标签行不提供跳过选项，商店教程结束后能跳过大盲注，停在 Boss。
+- P 在选盲、跳盲和提现按钮上按住鼠标，先移开松手，再测试原地松手。按住期间不发新请求，也不接收迟到建议。取消时已有指引仍指向原按钮；若尚未收到建议，松手后重读局面请求一次。游戏接受后要到下一决策点才再请求。检查 `holding`、`held frames`、`request` 和 `accepted` 的顺序。
 - W 在游戏接受后先按窗口 F10。与 R 的内部切点分开看，须在下一决策就绪前命中。手动提现后直到结算板退出应等待就绪；对照 G 在原地移除按钮回调时应报失效。
 - U 在最后复核后触发原生按钮冷却，让真实点击不被接受。M、L、C 分别针对选择、跳过、提现。窗口 F10、再次 F9、旧回包和旧任务均不得造成补交。按钮冷却结束后仍无接受证据，应持续显示“结果待确认”。
 

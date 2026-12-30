@@ -65,6 +65,15 @@ local function tagDollars(row)
     if key == 'tag_skip' then return tag.config.skip_bonus*((g.skips or 0)+1) end
 end
 
+-- A press owns this decision until the native controller processes release.
+-- Keep existing targets bound, but do not request another plan mid-gesture.
+local function pressed(point)
+    local c = G.CONTROLLER
+    local down = c.is_cursor_down and c.cursor_down.target
+    if down and down.config then down = down.config.button_UIE or down end
+    return down and (down == point.select or down == point.skip or down == point.cash)
+end
+
 function round.capture(point)
     if point.phase == 'cash' then
         point.payout = G.GAME.current_round.dollars
@@ -73,10 +82,10 @@ function round.capture(point)
         if result then point.required, point.reward = result.required, result.reward end
         local reason = cashButton(point)
         if reason then return reason end
-        if not clickable(point.cash) then return '等待就绪' end
+        if pressed(point) or not clickable(point.cash) then return '等待就绪' end
         return
     end
-    if not clickable(point.select) or point.skip and not clickable(point.skip) then return '等待就绪' end
+    if pressed(point) or not clickable(point.select) or point.skip and not clickable(point.skip) then return '等待就绪' end
     local g, r = G.GAME, G.GAME.round_resets
     point.choices = {}
     point.blindAnte, point.scaling = r.blind_ante, g.starting_params.ante_scaling
@@ -99,10 +108,7 @@ function round.capture(point)
 end
 
 function round.current(point)
-    local c = G.CONTROLLER
-    local down = c.is_cursor_down and c.cursor_down.target
-    if down and down.config then down = down.config.button_UIE or down end
-    point.pressed = down and (down == point.select or down == point.skip or down == point.cash)
+    point.pressed = pressed(point)
     if point.pressed then point.started = true end
     local g, r = G.GAME, G.GAME.round_resets
     if point.cash then
