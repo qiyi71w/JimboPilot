@@ -1,10 +1,42 @@
 # JimboPilot
 
-JimboPilot 是 Balatro 游戏内助手。当前开发版提供普通对局的手动调速，出牌、弃牌和购买都由玩家操作。
+JimboPilot 是 Balatro（小丑牌）的游戏内 AI 助手。目标是在牌桌上标出建议的操作，你可以照着打，也可以让它代打。
+
+> **开发中，暂时没有可下载的版本。** 想收到发布通知，可以点右上角的 Watch → Custom → Releases。
+
+## 试用开发版
+
+普通对局中已能手动调速、关闭和重新开启助手。选盲界面可以标出建议的选择或跳过按钮。开发版还没有接入 AI，正常启动会显示“未连接建议源”，所有操作由玩家完成。
 
 在已有 Lovely 和 Steamodded 的[兼容环境](docs/features/speed.md)中，把仓库的 `JimboPilot/` 目录复制到 `Mods/` 下，确认目录内有 `JimboPilot.json` 和 `lovely.toml`。只安装这个目录。重启游戏，进入普通对局，在右侧选择 **4×**，点 **恢复原版** 即可回到自己的速度。
 
+## 计划中的功能
+
+- **画框指引**：框出该选的手牌、小丑牌和该按的按钮，并标明先后顺序。
+- **单步执行**：让助手完成当前这一个动作，下一步仍由你决定。
+- **全自动模式**：让助手连续打完整局。
+- **随时接管**：你一操作游戏或按下紧急停止，助手就停手。游戏已经接受的操作无法撤销。
+
+助手只依据你当时能看到的信息给建议，不使用牌堆顺序、未来的商店商品和本局种子。
+
+## AI 来自哪里
+
+建议将由 [JimboMind](https://github.com/qiyi71w/JimboMind) 给出，它是一个从零自学的 Balatro 金注 AI。发布时，模型和运行环境会一起打包，在你的电脑上用 CPU 就能运行。
+
+## 进度
+
+- [ ] 游戏内指引、单步执行和随时接管（进行中）
+- [ ] 接入 JimboMind，加入全自动模式
+- [ ] 安装包和使用文档
+
+模组基于 [Lovely](https://github.com/ethangreen-dev/lovely-injector) 和 [Steamodded](https://github.com/Steamodded/smods)，目前针对 Balatro 1.0.1o 开发，先支持普通模式。
+
+## 文档
+
+- [手动模式、选盲指引与启停](docs/features/guidance.md)
 - [调速、等待状态与适用范围](docs/features/speed.md)
 - [开发与隔离客户端验证](docs/development.md)
 
-本仓库未指定开源许可证。运行游戏需要自备合法的 Balatro 副本和加载器。
+## 许可
+
+[MIT](https://github.com/qiyi71w/JimboPilot/blob/main/LICENSE)。运行游戏需要自备合法的 Balatro 副本和加载器。

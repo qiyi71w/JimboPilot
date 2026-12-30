@@ -26,13 +26,18 @@ def window_input(home, event, number, env):
     # The one-card draw is shorter than a full-window PNG encode on some hosts.
     if event['choice'] != '4x':
         sp.run(['import', '-window', window, f'{prefix}-before.png'], check=True, env=env)
-    table = event['choice'] in ('blind', 'card', 'discard')
-    sp.run(['xdotool', 'windowfocus', window, 'mousemove', '--window', window,
-            str(x), str(y), 'sleep', '.20' if table else '0',
-            'mousedown', '1', 'sleep', '.12', 'mouseup', '1'], check=True, env=env)
+    table = event['choice'] in ('blind', 'card', 'discard') or 'action' in event
+    if event.get('action') == 'key':
+        args = ['keydown', event['choice'], 'sleep', str(event['hold']), 'keyup', event['choice']]
+    else:
+        args = ['mousemove', '--window', window, str(x), str(y), 'sleep', '.20' if table else '0',
+                'mousedown', '1', 'sleep', '.12', 'mouseup', '1']
+    sp.run(['xdotool', 'windowfocus', window, *args], check=True, env=env)
     time.sleep(.12)
     if event['choice'] != 'discard':
         sp.run(['import', '-window', window, f'{prefix}-after.png'], check=True, env=env)
+    if 'action' in event:
+        (home / 'evidence' / f'done{number}').touch()
     if event['choice'] == 'restore':
         (home / 'evidence' / 'captured').touch()
 
@@ -48,10 +53,12 @@ def launch(args, case):
     mods = data / 'love/Mods'
     profile = data / 'love/Balatro'
     profile.mkdir(parents=True)
-    native = 2 if route in ('X', 'W') or mode == 'Q' else 1
+    native = 2 if route in ('X', 'W', 'B') or mode == 'Q' else 1
     settings = profile / 'settings.jkr'
     if args.restart:
         shutil.copyfile(args.restart, settings)
+        if route == 'B':
+            shutil.copyfile(args.restart.with_name('jimbopilot-mode'), profile / 'jimbopilot-mode')
     else:
         cfg = ('return {language="zh_CN", GAMESPEED=%d, tutorial_complete=true, crashreports=false, '
                'WINDOW={screenmode="Windowed",vsync=0,selected_display=1,DISPLAYS={[1]={screen_res={w=960,h=540}}}},'
@@ -68,8 +75,9 @@ def launch(args, case):
     anchor = 'SMODS.booted = true'
     if source.count(anchor) != 1:
         raise ValueError('Unexpected Steamodded boot sequence')
-    loader.write_text(source.replace(anchor, anchor + "\n    dofile(os.getenv('HOME')..'/probe/main.lua')"))
-    if route == 'U':
+    driver = 'blind' if route == 'B' else 'main'
+    loader.write_text(source.replace(anchor, anchor + f"\n    dofile(os.getenv('HOME')..'/probe/{driver}.lua')"))
+    if route == 'U' or (route == 'B' and mode == 'U'):
         shutil.copytree(ROOT / 'tests/extra', mods / 'ExtraHand')
     shutil.copy2(__file__, ev)
     trial = dict(route=route, mode=mode, fps=int(fps), seed=args.seed, native=native)
@@ -77,7 +85,7 @@ def launch(args, case):
     env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(data), XDG_CONFIG_HOME=str(home / 'config'),
                XDG_CACHE_HOME=str(home / 'cache'), XDG_RUNTIME_DIR=str(home), SDL_VIDEODRIVER='x11',
                ALSOFT_DRIVERS='null', LP_NUM_THREADS='2', **{'PROBE_'+k.upper():str(v) for k,v in trial.items()})
-    screen = '1440x900x24' if route == 'W' else '1024x768x24'
+    screen = '1440x900x24' if route in ('W', 'B') else '1024x768x24'
     cmd = ['xvfb-run','-a','-s',f'-screen 0 {screen} -nolisten tcp','env',
            'LD_LIBRARY_PATH='+str(love / 'lib'), 'LD_PRELOAD='+str(cache / 'liblovely.so'),
            str(love / 'bin/love'), str(args.game.resolve())]

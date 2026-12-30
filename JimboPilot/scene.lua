@@ -1,0 +1,196 @@
+local speed = ...
+local scene = {}
+local areas = {'jokers','consumeables','hand','shop_jokers','shop_vouchers','shop_booster','pack_cards'}
+local blinds = {'Small','Big','Boss'}
+
+function scene.phase()
+    local t, s = G.STATE, G.STATES
+    if t == s.BLIND_SELECT and not G.GAME.facing_blind then return 'blind' end
+    if t == s.SELECTING_HAND then return 'hand' end
+    if t == s.ROUND_EVAL then return 'cash' end
+    if t == s.SHOP then return 'shop' end
+    if G.booster_pack and G.pack_cards and G.GAME.pack_choices > 0 then return 'pack' end
+end
+
+-- Only these public attributes leave the client. Slots are relative to this
+-- observation, never native IDs. Stone cards also conceal their base face.
+local function revealed(card)
+    return card.facing == 'front' and card.sprite_facing == 'front'
+end
+
+local function cardView(card, shop, held)
+    local result = {selected=not not card.highlighted}
+    if shop then result.cost = card.cost end
+    if not revealed(card) then
+        result.unknown = true
+        return result
+    end
+    result.key = card.config.center.key
+    if held then result.sell = card.sell_cost end
+    if result.key ~= 'm_stone' and card.base then
+        result.rank, result.suit = card.base.value, card.base.suit
+    end
+    result.seal = card.seal
+    result.edition = card.edition and card.edition.key
+    result.debuff = not not card.debuff
+    return result
+end
+
+local function displayed(name, phase)
+    if name == 'hand' then return phase == 'hand' or phase == 'pack' end
+    if name == 'pack_cards' then return phase == 'pack' end
+    if name:sub(1,5) == 'shop_' then return phase == 'shop' end
+    return true
+end
+
+-- Retire an observation even if the very same card is put back between frames.
+local observed
+local remove = Card.remove_from_area
+function Card:remove_from_area(...)
+    if observed and observed[self] ~= nil then observed.expired = true end
+    return remove(self,...)
+end
+
+function scene.release()
+    observed = nil
+end
+
+local function scan(node, found)
+    if node.REMOVED or not node.states.visible then return end
+    local key = node.config.button
+    if key == 'select_blind' or key == 'skip_blind' then
+        if found[key] then found.duplicate = true end
+        found[key] = node
+    end
+    for _, child in pairs(node.children) do scan(child, found) end
+end
+
+local function clickable(node,box)
+    return node and node.UIBox == box and node.states.click.can and node.states.collide.can
+end
+
+-- Look inside the *current* blind only. Other columns carry the same IDs.
+local function buttons(point)
+    local name = point.blind
+    local box = G.blind_select_opts and G.blind_select_opts[name:lower()]
+    if not box or box.REMOVED or not box.states.visible or not box.parent or box.parent.config.object ~= box
+        or not G.blind_select or G.blind_select.REMOVED or not G.blind_select.states.visible
+        or G.GAME.round_resets.blind_states[name] ~= 'Select' then return '盲注已失效' end
+    local found = point.buttons
+    found.select_blind, found.skip_blind, found.duplicate = nil, nil, nil
+    scan(box.UIRoot, found)
+    if found.duplicate then return '目标不唯一' end
+    local select, skip = found.select_blind, found.skip_blind
+    local r = G.GAME.round_resets
+    if not clickable(select,box) or select.config.ref_table ~= G.P_BLINDS[r.blind_choices[name]] then
+        return '选择按钮已失效'
+    end
+    if name ~= 'Boss' and r.blind_tags[name] and G.SETTINGS.tutorial_complete then
+        local tag = box:get_UIE_by_ID('tag_container')
+        if not clickable(skip,box) or not tag or tag.config.ref_table ~= skip.config.ref_table
+            or not skip.config.ref_table or skip.config.ref_table.key ~= r.blind_tags[name] then return '跳过按钮已失效' end
+    else skip = nil end
+    if point.select and (point.select ~= select or point.skip ~= skip or point.box ~= box
+        or point.board ~= G.blind_select) then return '目标已更换' end
+    point.select, point.skip, point.box, point.board = select, skip, box, G.blind_select
+end
+
+function scene.capture(phase)
+    local game, r, round = G.GAME, G.GAME.round_resets, G.GAME.current_round
+    local point = {phase=phase,blind=game.blind_on_deck,ante=r.ante,round=game.round,
+        dollars=game.dollars,hands=round.hands_left,discards=round.discards_left,areas={},members={}}
+    if phase == 'blind' then
+        point.buttons = {}
+        local reason = buttons(point)
+        if reason then return nil,reason end
+        point.boss = r.blind_choices.Boss
+        point.name = localize{type='name_text',key=r.blind_choices[point.blind],set='Blind'}
+    end
+    for _, name in ipairs(areas) do
+        local area = G[name]
+        if displayed(name,phase) and area and area.cards then
+            local list = {area=area}
+            for i, card in ipairs(area.cards) do
+                list[i] = card
+                point.members[card] = revealed(card)
+            end
+            point.areas[name] = list
+        end
+    end
+    observed = point.members
+    return point
+end
+
+function scene.current(point)
+    local game, round = G.GAME, G.GAME.current_round
+    if scene.phase() ~= point.phase or game.blind_on_deck ~= point.blind or point.ante ~= game.round_resets.ante
+        or game.round ~= point.round or game.dollars ~= point.dollars or point.hands ~= round.hands_left
+        or point.discards ~= round.discards_left or point.members.expired then return false end
+    if point.phase == 'blind' and point.boss ~= game.round_resets.blind_choices.Boss then return false end
+    for name,list in pairs(point.areas) do
+        local area = G[name]
+        if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
+        for i,card in ipairs(list) do
+            if area.cards[i] ~= card or card.area ~= area or point.members[card] ~= revealed(card) then return false end
+        end
+    end
+    return true
+end
+
+function scene.ready(phase)
+    if phase == 'blind' then return speed.idle() and G.GAME.blind_on_deck and not G.CONTROLLER.locks.skip_blind end
+    return speed.ready()
+end
+
+function scene.validate(point)
+    if point.phase == 'blind' then return buttons(point) end
+end
+
+function scene.view(point,history)
+    local g, r = G.GAME, G.GAME.round_resets
+    local view = {phase=point.phase, blind=point.blind, ante=r.ante, round=g.round, stake=g.stake,
+        deck=g.selected_back.effect.center.key, dollars=g.dollars, hands=point.hands, discards=point.discards,
+        handLimit=G.hand and G.hand.config.highlighted_limit, areas={}, actions={}, history={},tags={}}
+    for i,entry in ipairs(history) do view.history[i]={phase=entry.phase,blind=entry.blind,ante=entry.ante,round=entry.round} end
+    for i,tag in ipairs(g.tags) do view.tags[i]=tag.hide_ability and 'unknown' or tag.key end
+    for name,list in pairs(point.areas) do
+        local area={limit=list.area.config.card_limit,cards={}}
+        for i,card in ipairs(list) do
+            area.cards[i]=cardView(card,name:sub(1,5)=='shop_',name=='jokers' or name=='consumeables')
+        end
+        view.areas[name]=area
+    end
+    if point.phase == 'blind' then
+        view.actions = point.skip and {'select','skip'} or {'select'}
+        view.blinds = {}
+        for _, name in ipairs(blinds) do
+            local box = G.blind_select_opts[name:lower()]
+            if box and not box.REMOVED and box.states.visible and r.blind_states[name] ~= 'Hide' then
+                local tag = box:get_UIE_by_ID('tag_container')
+                local item = {name=name,key=r.blind_choices[name],state=r.blind_states[name]}
+                local blind = G.P_BLINDS[item.key]
+                item.required = get_blind_amount(r.blind_ante) * blind.mult * g.starting_params.ante_scaling
+                item.reward = (g.modifiers.no_blind_reward and g.modifiers.no_blind_reward[name]) and 0 or blind.dollars
+                if tag and tag.states.visible and tag.config.ref_table then
+                    local ref = tag.config.ref_table
+                    item.tag = ref.hide_ability and 'unknown' or ref.key
+                end
+                view.blinds[#view.blinds+1]=item
+            end
+        end
+    elseif point.phase == 'hand' then
+        if point.hands > 0 and not g.blind.block_play then view.actions[1] = 'play' end
+        if point.discards > 0 then view.actions[#view.actions+1] = 'discard' end
+        view.score, view.required = g.chips, g.blind.chips
+    elseif point.phase == 'cash' then
+        view.actions, view.payout = {'cash'}, g.current_round.dollars
+    elseif point.phase == 'shop' then
+        view.actions, view.rerollCost = {'leave'}, g.current_round.reroll_cost
+        if view.rerollCost == 0 or g.dollars-g.bankrupt_at >= view.rerollCost then view.actions[2]='reroll' end
+    elseif point.phase == 'pack' then
+        view.actions, view.choices = {'pick','pass'}, g.pack_choices
+    end
+    return view
+end
+
+return scene

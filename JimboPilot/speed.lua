@@ -38,7 +38,7 @@ local function button(box, id, callback)
     return node and node.states.visible and node.config.button == callback
 end
 
-local function ready()
+function speed.idle()
     local c = G.CONTROLLER
     if not speed.visible() or not G.STATE_COMPLETE or c.locked or c.lock_input
         or c.locks.frame_set or c.locks.frame or c.dragging.target or (G.GAME.STOP_USE or 0) > 0 then return false end
@@ -50,6 +50,11 @@ local function ready()
             if src.linedefined ~= 2360 or not src.short_src:match('game.lua$') then return false end
         end
     end
+    return true
+end
+
+function speed.ready()
+    if not speed.idle() then return false end
     local state, states = G.STATE, G.STATES
     if state == states.BLIND_SELECT then
         local name = G.GAME.blind_on_deck
@@ -93,17 +98,18 @@ function speed.update()
             and not controller.locks.frame and not controller.locks.frame_set
             and (G.STATE == G.STATES.GAME_OVER or G.STATE == G.STATES.ROUND_EVAL and current.win_notified)
             and overlay:get_UIE_by_ID('jimbo_spot') then apply(nil) end
-    elseif speed.pending and ready() then
+    elseif speed.pending and speed.ready() then
         apply(speed.pending)
     end
 end
 
 function speed.request(value)
     if value ~= 'native' and value ~= 1 and value ~= 4 then return false end
+    if value ~= 'native' and not JimboPilot.guidance.enabled then return false end
     if not supported or not playing() or run ~= G.GAME then return false end
     if value == (speed.override or 'native') then
         speed.pending = nil
-    elseif ready() then
+    elseif speed.ready() then
         apply(value)
     else
         speed.pending = value

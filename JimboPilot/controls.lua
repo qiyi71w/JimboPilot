@@ -1,10 +1,13 @@
-local speed = ...
+local speed, guidance = ...
 local g = love.graphics
 local base, rim, slate = {0.065,0.09,0.10}, {0.39,0.48,0.49}, {0.18,0.25,0.28}
 local well, key, hot = {0.10,0.14,0.16}, {0.25,0.35,0.38}, {0.10,0.38,0.50}
 local paper, gold, mint = {1,1,0.97}, {1,0.81,0.28}, {0.37,1,0.77}
 local choices = {1, 4, 'native'}
-local labels = {'1×', '4×', '恢复原版'}
+local keys = {
+    {10,43,55,'1×'}, {70,43,55,'4×'}, {130,43,74,'恢复原版'},
+    {10,122,94,'重新分析'}, {110,122,94,'关闭助手'}
+}
 local held = {}
 
 local function layout()
@@ -17,11 +20,13 @@ local function hit(x, y)
     if not speed.visible() then return end
     local left, top, scale = layout()
     x, y = (x-left)/scale, (y-top)/scale
-    if x < 0 or x >= 214 or y < 0 or y >= 84 then return end
-    if y >= 43 and y < 72 then
-        if x >= 10 and x < 65 then return 1 end
-        if x >= 70 and x < 125 then return 2 end
-        if x >= 130 and x < 204 then return 3 end
+    if not guidance.enabled then
+        if x>=110 and x<204 and y>=122 and y<151 then return 5 end
+        return
+    end
+    if x < 0 or x >= 214 or y < 0 or y >= 160 then return end
+    for i,k in ipairs(keys) do
+        if x>=k[1] and x<k[1]+k[3] and y>=k[2] and y<k[2]+29 then return i end
     end
     return 0
 end
@@ -39,6 +44,20 @@ local function text(str,x,y,width,color)
     g.print(str, font, x+(width-natural*k)/2, y-font:getHeight()*k/2, 0, k,k)
 end
 
+local function mark(node,scale)
+    g.push(); node:translate_container(); prep_draw(node,1)
+    local x,y = g.transformPoint(0,0)
+    local right,bottom = g.transformPoint(node.VT.w,node.VT.h)
+    g.pop(); g.pop()
+    for i,color in ipairs({base,gold}) do
+        g.setColor(color); g.setLineWidth((i==1 and 7 or 3)*scale)
+        g.rectangle('line',x-4*scale,y-4*scale,right-x+8*scale,bottom-y+8*scale,5*scale)
+        local cx = (x+right)/2
+        local p = (i==1 and 13 or 9)*scale
+        g.polygon('fill',cx-p,y-2*p-7*scale,cx+p,y-2*p-7*scale,cx,y-7*scale)
+    end
+end
+
 local draw = love.draw
 function love.draw()
     draw()
@@ -46,8 +65,17 @@ function love.draw()
     local left, top, scale = layout()
     local hover = hit(love.mouse.getPosition())
     g.push('all')
-    g.origin(); g.translate(left,top); g.scale(scale); g.setShader()
-    box(0,0,214,84,base); box(2,2,210,77,rim); box(4,4,206,73,slate)
+    g.origin(); g.setShader()
+    local target = guidance.target()
+    if target then mark(target,scale) end
+    g.translate(left,top); g.scale(scale)
+    if not guidance.enabled then
+        box(108,120,98,33,base); box(110,122,94,26,hover==5 and hot or key)
+        text('开启助手',113,135,88,paper)
+        if guidance.saveFailed then text('未保存',10,135,94,gold) end
+        g.pop(); return
+    end
+    box(0,0,214,160,base); box(2,2,210,153,rim); box(4,4,206,149,slate)
     box(10,10,194,27,well)
     local current = (speed.override and '速度 ' or '原版 ')..speed.current()..'×'
     text(current,12,23,84,paper)
@@ -59,12 +87,15 @@ function love.draw()
         status, color = '就绪后 '..nextValue, gold
     end
     text(status,97,23,105,color)
-    for i, value in ipairs(choices) do
-        local x, width = 10+60*(i-1), i==3 and 74 or 55
-        local selected = (speed.override or 'native') == value
-        local bg = not speed.supported and well or selected and mint or hover==i and hot or key
-        box(x,46,width,26,base); box(x,43,width,26,bg)
-        text(labels[i],x+3,56,width-6,bg==mint and well or paper)
+    box(10,83,194,30,well)
+    text('手动',13,98,42,paper)
+    text(guidance.saveFailed and '设置未保存' or guidance.status,58,98,142,target and mint or gold)
+    for i,k in ipairs(keys) do
+        local x,y,width = k[1],k[2],k[3]
+        local selected = (speed.override or 'native') == choices[i]
+        local bg = i<5 and not speed.supported and well or selected and mint or hover==i and hot or key
+        box(x,y+3,width,26,base); box(x,y,width,26,bg)
+        text(k[4],x+3,y+13,width-6,bg==mint and well or paper)
     end
     g.pop()
 end
@@ -84,7 +115,10 @@ function love.mousepressed(x,y,b,...)
     local i = hit(x,y)
     if not i then return press(x,y,b,...) end
     held[b] = true
-    if b == 1 and i > 0 then speed.request(choices[i]) end
+    if b ~= 1 then return end
+    if i == 5 then guidance.toggle()
+    elseif i == 4 and speed.supported then guidance.analyze()
+    elseif choices[i] then speed.request(choices[i]) end
 end
 
 function love.mousereleased(x,y,b,...)

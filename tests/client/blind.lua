@@ -1,0 +1,334 @@
+-- Mounted by the disposable loader. All decisions after fixture startup use X input.
+local mode = os.getenv('PROBE_MODE')
+local dir = os.getenv('HOME')..'/evidence/'
+local log = assert(io.open(dir..'timing','w'))
+local now = love.timer.getTime
+local pilot, speed = JimboPilot.guidance, JimboPilot.speed
+local requests, clicks = {}, 0
+local function note(...)
+    log:write(now())
+    for i=1,select('#',...) do log:write('\t',tostring(select(i,...))) end
+    log:write('\n'); log:flush()
+end
+local function save(name, text)
+    local f=assert(io.open(dir..name,'w')); f:write(text); f:close()
+end
+local function wait(label, predicate)
+    local start = now()
+    while not predicate() do
+        assert(now()-start<(label=='menu' and 75 or 24),'timeout '..label..' state='..G.STATE..' status='..tostring(pilot.status))
+        coroutine.yield()
+    end
+    note(label,G.STATE,G.SETTINGS.profile,pilot.status,speed.current(),#requests)
+end
+local function frames(n) for i=1,n do coroutine.yield() end end
+local function input(choice,x,y,hold)
+    clicks = clicks+1
+    note('window',clicks,choice,x,y)
+    save('click'..clicks,JSON.encode({choice=choice,x=x,y=y,hold=hold,action=hold and 'key' or 'click',
+        DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
+    wait('done '..choice,function()
+        local f=io.open(dir..'done'..clicks)
+        if f then f:close(); return true end
+    end)
+end
+local function center(node)
+    local g=love.graphics
+    g.push(); g.origin(); node:translate_container(); prep_draw(node,1)
+    local x,y=g.transformPoint(node.VT.w/2,node.VT.h/2)
+    g.pop(); g.pop(); return x,y
+end
+local function source(view,reply)
+    note('request',#requests+1,view.phase,view.blind)
+    requests[#requests+1]={view=view,reply=reply}
+    save('request'..#requests..'.json',JSON.encode(view))
+end
+local function reply(req,kind,blind,revision,version)
+    local ok=req.reply({protocol=version or 1, revision=revision or 1, action={kind=kind,blind=blind}})
+    note('reply',kind,blind,revision,ok,pilot.status)
+    return ok
+end
+local function same(a,b)
+    if type(a)~='table' then return a==b end
+    if type(b)~='table' then return false end
+    for k,v in pairs(a) do if not same(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
+local function find(node,button,id)
+    if node.REMOVED or not node.states.visible then return end
+    if node.config.button==button and (not id or node.config.id==id) then return node end
+    for _,child in pairs(node.children) do
+        local result=find(child,button,id)
+        if result then return result end
+    end
+end
+local function press(button,id)
+    local target
+    wait(button,function()
+        if G.screenwipe or G.CONTROLLER.locked and not G.SETTINGS.paused or G.CONTROLLER.locks.frame then return end
+        for _,box in ipairs(G.I.UIBOX) do
+            if not box.REMOVED and box.states.visible then
+                target=find(box.UIRoot,button,id)
+                if target then return true end
+            end
+        end
+    end)
+    frames(15)
+    input(button,center(target))
+end
+local function nextRequest(count,phase)
+    wait(phase,function() return #requests>count and requests[#requests].view.phase==phase end)
+    return requests[#requests]
+end
+local function profile(i)
+    press('profile_select')
+    press('change_tab','tab_but_'..i)
+    press('load_profile')
+    wait('profile '..i,function() return G.STATE==G.STATES.MENU and G.SETTINGS.profile==i and not G.screenwipe and G.MAIN_MENU_UI end)
+end
+local function shot(label)
+    note('capture',label,pilot.status)
+    love.graphics.captureScreenshot(label..'.png'); frames(3)
+end
+local function lifecycle(req,select)
+    assert(reply(req,'select','Small'))
+    input('Escape',0,0,.14)
+    assert(G.OVERLAY_MENU and not pilot.target())
+    input('Escape',0,0,.14)
+    wait('menu return',function() return pilot.target()==select end)
+    local count,game=#requests,G.GAME
+    input('r',0,0,1.4)
+    local fresh=nextRequest(count,'blind')
+    assert(G.GAME~=game and same(req.view,fresh.view) and not reply(req,'skip','Small',2))
+    assert(not pilot.target())
+    input('select',center(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button')))
+    local hand=nextRequest(count+1,'hand')
+    local cards=G.hand.cards
+    count=#requests
+    input('Escape',0,0,.14)
+    press('go_to_menu')
+    wait('returned',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
+    assert(not reply(fresh,'skip','Small',2) and not hand.reply({protocol=1,revision=1}))
+    profile(2); profile(1)
+    assert(count==#requests)
+    press('setup_run','main_menu_play')
+    wait('continue selected',function() return G.SETTINGS.current_setup=='Continue' end)
+    press('start_setup_run')
+    wait('reentry',function() return G.STAGE==G.STAGES.RUN and not G.screenwipe and (G.OVERLAY_MENU or #requests>count) end)
+    if G.OVERLAY_MENU then
+        assert(#requests==count and not pilot.target())
+        press('continue_unlock')
+    end
+    local resumed=nextRequest(count,'hand')
+    shot('continued')
+    assert(cards~=G.hand.cards and same(hand.view.areas.hand,resumed.view.areas.hand))
+    assert(not hand.reply({protocol=1,revision=2}) and not reply(req,'select','Small',3))
+    assert(pilot.status=='等待建议' and not pilot.target() and #G.hand.highlighted==0)
+    input('card',center(G.hand.cards[2]))
+    assert(#G.hand.highlighted==1)
+    note('same faces, new objects, manual selection',#G.hand.highlighted)
+end
+local function analyze()
+    local n=#requests
+    input('analyze',1115,349)
+    return nextRequest(n,'blind')
+end
+local function blindPair(req)
+    local g=G.GAME
+    local deck,rng,shop=G.deck.cards,g.pseudorandom,G.shop_jokers
+    local seed=rng.seed
+    rng.seed='PRIVATE'; rng.diagnostic=0.298
+    deck[1],deck[2]=deck[2],deck[1]
+    G.shop_jokers={cards={{cost=909}}}
+    local next=analyze()
+    deck[1],deck[2]=deck[2],deck[1]
+    G.shop_jokers=shop; rng.seed=seed; rng.diagnostic=nil
+    assert(same(req.view,next.view) and not reply(req,'select','Small',2))
+    note('hidden pair equal')
+    return next
+end
+local function failures(req,select)
+    req=blindPair(req)
+    assert(not req.reply({protocol=1,revision=1}) and pilot.status=='暂无建议')
+    shot('empty'); req=analyze()
+    assert(not reply(req,'select','Small',1,2) and pilot.status=='建议版本不兼容')
+    shot('version')
+    req=analyze()
+    assert(not reply(req,'skip','Boss') and pilot.status=='建议不可用')
+    shot('illegal')
+    req=analyze()
+    assert(reply(req,'skip','Small') and reply(req,'select','Small',3))
+    assert(not reply(req,'skip','Small',2) and not reply(req,'skip','Small',3) and pilot.target()==select)
+    G.CONTROLLER.locks.test=true
+    frames(5); assert(not pilot.target() and pilot.status=='等待就绪')
+    shot('locked')
+    G.CONTROLLER.locks.test=nil
+    wait('unlocked',function() return pilot.target()==select end)
+    shot('revalidated')
+    local skip=G.blind_select_opts.small:get_UIE_by_ID('tag_Small').children[2]
+    skip.config.button='select_blind'
+    frames(2); assert(not pilot.target() and pilot.status=='目标不唯一')
+    shot('ambiguous'); skip.config.button='skip_blind'
+    frames(4); assert(not pilot.target() and not reply(req,'select','Small',4))
+    req=analyze()
+    assert(reply(req,'select','Small') and pilot.target()==select)
+    select.config.button=nil
+    frames(2); assert(not pilot.target() and pilot.status=='选择按钮已失效')
+    shot('missing'); select.config.button='select_blind'
+    frames(4); assert(not pilot.target() and not reply(req,'select','Small',2))
+    return analyze()
+end
+local function shop(req)
+    local card=G.hand.cards[1]
+    local count=#requests
+    card:flip()
+    local hidden=nextRequest(count,'hand')
+    assert(same(hidden.view.areas.hand.cards[1],{unknown=true,selected=false}))
+    wait('face concealed',function() return card.sprite_facing=='back' end)
+    frames(6)
+    local base=card.base
+    card.base=G.hand.cards[2].base
+    assert(card.base~=base)
+    count=#requests
+    input('analyze',1115,349)
+    assert(same(hidden.view,nextRequest(count,'hand').view))
+    card.base=base
+    count=#requests
+    card:flip()
+    local shown=nextRequest(count,'hand')
+    assert(same(shown.view.areas.hand,req.view.areas.hand))
+    note('hidden hand pair equal, face revealed')
+    count=#requests
+    G.hand:remove_card(card); G.hand:emplace(card,'front')
+    local replaced=nextRequest(count,'hand')
+    assert(not shown.reply({protocol=1,revision=1}) and replaced~=shown)
+    frames(12); input('card',center(G.hand.cards[1]))
+    count=#requests; input('analyze',1115,349)
+    local selected=nextRequest(count,'hand')
+    assert(selected.view.areas.hand.cards[1].selected)
+    count=#requests
+    input('play',center(G.buttons:get_UIE_by_ID('play_button')))
+    nextRequest(count,'cash'); count=#requests
+    press('cash_out')
+    local store=nextRequest(count,'shop')
+    assert(store.view.areas.shop_jokers.cards[1].cost==G.shop_jokers.cards[1].cost)
+    count=#requests
+    press('reroll_shop')
+    local refresh=nextRequest(count,'shop')
+    assert(not store.reply({protocol=1,revision=1}) and refresh.view.dollars==store.view.dollars-store.view.rerollCost)
+    assert(not same(refresh.view.areas.shop_jokers,store.view.areas.shop_jokers))
+    count=#requests; press('toggle_shop')
+    local next=nextRequest(count,'blind')
+    assert(next.view.blind=='Big' and not refresh.reply({protocol=1,revision=1}))
+    assert(reply(next,'select','Big') and pilot.target()==G.blind_select_opts.big:get_UIE_by_ID('select_blind_button'))
+    shot('after-shop')
+end
+local function ending(req)
+    for _,name in ipairs({'Small','Big'}) do
+        local skip=G.blind_select_opts[name:lower()]:get_UIE_by_ID('tag_'..name).children[2]
+        assert(reply(req,'skip',name) and pilot.target()==skip)
+        local count=#requests
+        frames(12); input('skip '..name,center(skip))
+        local fresh=nextRequest(count,'blind')
+        assert(not reply(req,'select',name,2) and fresh.view.blind~=name)
+        req=fresh
+    end
+    assert(same(req.view.actions,{'select'}) and req.view.blind=='Boss')
+    local boss=G.blind_select_opts.boss:get_UIE_by_ID('select_blind_button')
+    assert(reply(req,'select','Boss') and pilot.target()==boss)
+    frames(30); assert(pilot.target()==boss and G.GAME.skips==2 and G.GAME.round==0)
+    local n=#requests
+    input('boss',center(boss))
+    for i=1,(mode=='V' and 1 or 4) do
+        nextRequest(n,'hand'); n=#requests
+        frames(8); input('card',center(G.hand.cards[1]))
+        assert(#G.hand.highlighted==1)
+        input('play',center(G.buttons:get_UIE_by_ID('play_button')))
+    end
+    wait('result overlay',function() return G.OVERLAY_MENU and G.SETTINGS.paused and
+        (mode=='V' and G.GAME.win_notified or mode=='L' and G.STATE==G.STATES.GAME_OVER) end)
+    frames(30)
+    assert(G.OVERLAY_MENU and not pilot.target() and not reply(req,'select','Boss',2) and #requests==n)
+    shot('result'); note('won',G.GAME.won,'score',G.GAME.chips,'state',G.STATE)
+end
+local function run()
+    assert(pilot,'manual guidance not available')
+    wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
+    G.FPS_CAP=24
+    love.window.updateMode(1280,720,{fullscreen=false,vsync=0}); love.resize(1280,720)
+    if mode~='N' then pilot.setSource(source) end
+    if mode=='L' or mode=='V' or mode=='S' then
+        local start=Game.start_run
+        function Game:start_run(args)
+            start(self,args)
+            local r=G.GAME.round_resets
+            if mode=='S' then
+                G.GAME.dollars=30; level_up_hand(nil,'High Card',true,20)
+                return
+            end
+            r.blind_choices.Boss='bl_psychic'; r.blind_tags.Small='tag_investment'; r.blind_tags.Big='tag_double'
+            if mode=='V' then
+                r.ante=8; r.blind_ante=8; r.blind_choices.Boss='bl_final_vessel'
+                level_up_hand(nil,'High Card',true,999)
+            end
+        end
+    end
+    G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
+    wait('first blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
+    local select=G.blind_select_opts.small:get_UIE_by_ID('select_blind_button')
+    if mode=='N' or mode=='U' then
+        frames(12)
+        assert(pilot.enabled and not requests[1] and not pilot.target())
+        assert(pilot.status==(mode=='N' and '未连接建议源' or '模组未验证'))
+        input('select',center(select))
+        wait('manual hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
+        assert(not pilot.target() and not requests[1] and G.GAME.round_resets.hands==(mode=='N' and 4 or 5))
+        return
+    end
+    if mode=='O' then
+        frames(15)
+        assert(not pilot.enabled and not requests[1] and not speed.request(4) and speed.current()==2)
+        input('enable',1216,349)
+    end
+    local req=nextRequest(0,'blind')
+    assert(req.view.blind=='Small' and pilot.enabled)
+    if mode=='P' then return lifecycle(req,select) end
+    if mode=='L' or mode=='V' then return ending(req) end
+    if mode=='G' then req=failures(req,select) end
+    assert(reply(req,'select','Small'))
+    if mode=='C' then
+        input('4x speed',1155,270)
+        assert(speed.override==4 and pilot.target()==select)
+        input('disable',1216,349); frames(12)
+        assert(not pilot.enabled and not pilot.target() and not reply(req,'skip','Small',2))
+        assert(not speed.request(4) and not speed.request(1) and speed.current()==2 and not speed.pending)
+        input('enable',1216,349)
+        local fresh=nextRequest(1,'blind')
+        assert(not reply(req,'skip','Small',3) and not pilot.target())
+        assert(reply(fresh,'select','Small') and pilot.target()==select)
+        input('disable',1216,349)
+        assert(not pilot.enabled and not pilot.target())
+        input('select',center(select))
+        wait('disabled hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
+        assert(#requests==2 and speed.current()==2)
+        return
+    end
+    assert(pilot.target()==select)
+    frames(12)
+    input('select',center(select))
+    wait('hand',function() return requests[#requests].view.phase=='hand' end)
+    assert(#G.hand.cards>0 and not pilot.target() and not reply(req,'skip','Small',2))
+    if mode=='S' then shop(requests[#requests]) end
+end
+local task=coroutine.create(run)
+local update=love.update
+function love.update(dt)
+    update(dt)
+    if coroutine.status(task)=='dead' then return end
+    local ok,err=coroutine.resume(task)
+    if not ok or coroutine.status(task)=='dead' then
+        save('result',ok and 'ok' or debug.traceback(task,tostring(err)))
+        love.event.quit()
+    end
+end
