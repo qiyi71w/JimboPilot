@@ -1,0 +1,341 @@
+# 开发与实机验证
+
+`JimboPilot/main.lua` 是 Steamodded 入口。界面和其他调用方共享 `JimboPilot.speed`：
+
+- `current()` 读当前倍率；`override` 为 `nil` 表示使用游戏设置，数值表示显式档位。`pending` 为 `nil`、`1`、`4` 或 `"native"`。
+- `request(1)`、`request(4)` 和 `restore()` 返回是否接受请求。接受不表示已生效。改选替换待生效值；交还时直接调用 `restore()`，即使正在等待。没有需要调用方另行清理的变速定时器。
+- 游戏保存进度和保存选项都引用同一个设置表。Lovely 补丁只让计时读取临时值，不改选项和存档。调整游戏或加载器版本后，要重新检查计时读取点、常驻背景事件、控件和观察器里的源码位置。
+
+## 手动建议边界
+
+`JimboPilot.guidance.setSource(provider)` 接受一个本地函数 `provider(view, reply)`，传 `nil` 断开。正常启动没有来源。函数应当立即返回；可以保留 `reply`，稍后在游戏线程内交回结果。不要向来源传入游戏对象、种子、内部 ID、锁或未来商品。当前局面按公开区域分组，数组顺序就是桌面顺序；`unknown` 表示尚未揭示。
+
+`blindProgress` 对应“比赛信息”中当前底注的公开盲注状态，继续游戏后也能读取。`historyScope='observed'` 表示 `history` 只列本次进入后实际观察到的阶段、盲注、底注与回合。缺少的历史是未知的。例如，继续游戏时小盲注正在进行，能读取 `Small='Current'`，但不能把之前选择盲注的过程写成本次观察记录。
+
+每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与模型输入版本独立；`revision` 为从 1 开始递增的正整数。`action` 省略表示暂无建议。可回复的动作以本次 `actions` 为准。除下方两个示例外，另见[跳盲与收款](#选盲跳盲与回合收款)、[重排](#手牌和小丑牌重排)、[商店交易](#商店单步验证)、[库存消耗牌](#库存消耗牌)和[卡包](#卡包)。
+
+- 选盲：`{kind='select' 或 'skip', blind='Small'、'Big' 或 'Boss'}`，必须匹配局面中的 `blind` 和 `actions`。
+- 手牌：例如 `{kind='discard', cards={2,4}}`。`play`、`discard` 必须出现在 `actions` 中。`cards` 是本次请求 `areas.hand.cards` 中从 1 起算的下标，至少一个，不能重复，张数上限分别见 `playLimit`、`discardLimit`。`forced` 表示必须保留的选择。
+
+`submissions` 按顺序记录本次观察到的出牌、弃牌和库存消耗牌使用。商店交易另记在 `transactions`，开包和包内选择另记在 `packs`。背面弃牌保持未知，背面出牌只有在出牌区实际翻开后才补上牌面。
+
+每份手牌请求都从当前对局读取 `activeBlind.key` 和 `activeBlind.disabled`，分别表示公开的盲注规则和该规则是否已停用。继续游戏时也能读取，不能仅从 `blind='Boss'` 或上次选盲推断。规则或停用状态变化会使原建议失效。`actions` 表示可操作性，能出牌不保证该手能计分。
+
+同一请求内，尚未开始操作时较新结果可替换当前建议。选牌和换位会锁定建议；换位只改变显示位置。目标离区后即使回到原位也需要新请求。`guidance.plan()` 每次按实况复核，失效时不返回动作。调用方只读，当场检查是否仍是同一张动作表且 `ready` 为真。手牌的 `targets` 是绑定对象，`marks` 按对象给出 `pick`、`selected` 或 `cancel`。先处理 `cancel`，再处理 `pick`，两者都没有且提交可用时 `node` 才是当前确认按钮。`elapsed` 是从请求到收下结果的实际秒数；`toggleMarkers()` 只控制牌桌标记。
+
+`reply` 返回是否收下结果，不代表游戏已接受操作。`guidance.target()` 复核就绪和身份，仅返回可画框的当前按钮；等待或失效时返回 `nil`。`analyze()` 丢弃旧请求，下次就绪后重读。`toggle()` 改变启停状态；关闭时取消切档并请求恢复，`speed.request(1)` 与 `speed.request(4)` 均拒绝。建议、真实目标和玩家授权是不同的概念，建议源不能派发动作。
+
+选盲、跳盲或收款按钮暂时禁点时，`target()` 返回 `nil`。还没开始操作时，`plan()` 也返回 `nil`，面板可用 `waitingLabel()` 和 `elapsed` 显示动作名称与耗时。开始操作后，`plan()` 可保留原动作，但 `ready=false`、`node=nil`。解锁后仍须复核目标。
+
+### 决策详情
+
+`reply` 的结果可带 `details`。`score` 是评分，`simulations` 是非负整数推演次数，`seconds` 是非负推演秒数，`change` 说明建议变化。`candidates` 按来源顺序列出 `{name=名称, score=可选评分}`。数值须有限，名称与变化说明须为非空单行 UTF-8 文本，最多 256 字节。无效字段跳过；无名称的候选不显示。只传玩家可见的内容，不把评分解释为胜率。
+
+当前动作收下的展示值不随来源后续改写而变化。重新分析或换动作不会沿用旧详情。面板的“耗时”来自客户端实际等待，和来源提供的“推演耗时”分开。弃牌只提示选牌进度与下一步，不接收额外说明。
+
+## 隔离客户端
+
+只在独立测试环境运行。需要 Linux x64、Python 3.11+、Xvfb、xauth、xdotool、ImageMagick 的 `import`、[匹配版本](features/speed.md)的游戏归档和加载器。`GAME` 指向只读游戏归档，`CACHE` 包含 `squashfs-root/bin/love`、`squashfs-root/lib/`、`liblovely.so` 和 `smods/`。`RUNS` 指向仓库外的专用绝对路径。不要把 `tests/client` 装入玩家目录。
+
+```sh
+run() { python3 tests/launch.py --game "$GAME" --cache "$CACHE" --runs "$RUNS" "$@"; }
+run M-R-24 L-R-24 M-R-24 L-R-24
+# 将下列变量设为输出的运行目录名（不含路径）。先比较两次原生轨迹。
+python3 tests/compare.py "$RUNS/$M_R1" "$RUNS/$M_R2"
+python3 tests/compare.py "$RUNS/$L_R1" "$RUNS/$L_R2"
+run M-1-24 L-1-24 M-1-24 L-1-24 M-4-24 L-4-24 M-4-24 L-4-24
+python3 tests/compare.py "$RUNS/$M_R1" "$RUNS/$M_1A" "$RUNS/$M_1B" "$RUNS/$M_4A" "$RUNS/$M_4B"
+python3 tests/compare.py "$RUNS/$L_R1" "$RUNS/$L_1A" "$RUNS/$L_1B" "$RUNS/$L_4A" "$RUNS/$L_4B"
+```
+
+每次启动新建 HOME、XDG 目录和私有显示。`R` 只载入加载器和外部观察驱动；其他档位通过真实窗口点击调速。驱动固定种子、起点和牌桌操作，走游戏回调和牌区重排。M 在第八底注设置压力局面，20 步至胜利；L 连跳两盲，7 步至失败。将命令中的 24 改成 12，使用新运行名独立复测。避免同时跑其他重负载任务。
+
+`evidence/` 下的 `trial.json` 记录参数与负载，`timing` 记录时钟、帧、请求与生效，`trace` 记录规则轨迹，`visual` 单列已确认的表现事件。隐藏随机诊断仅供隔离离线比较。`result` 为 `ok` 仅表示走完路线，还需比较器退出 0。遇到首差保留两份原始轨迹；原生自身不一致时不判等。只对完整一致的样本，取从提交到下一就绪的实秒总和，以两条路线首个 R 之和除以各自两次 4× 的均值之和。
+
+## 手动指引实机对照
+
+```sh
+run B-G-24 B-P-24 B-S-24
+run B-N-24 B-U-24 B-C-24 B-D-24
+# C_RUN 取上一次 B-C-24 输出的目录名。
+run --restart "$RUNS/$C_RUN/.local/share/love/Balatro/settings.jkr" B-O-24
+run B-V-24 B-L-24
+```
+
+`B` 使用独立观察驱动 `tests/client/blind.lua`。以普通新局为起点，1280×720，在窗口中点击或按键。`evidence/timing` 记录请求、回包、窗口命中和实际状态，`request*.json` 是来源收到的局面，`window*-before.png`、`window*-after.png` 是输入前后画面。另查该运行的 `.local/share/love/Balatro/` 下命名截图。逐次检查 `result` 为 `ok`，并核对截图上金框与可选按钮一致，等待、失效或关闭后不残留。
+
+- G：替换隐藏牌序、种子、内部随机字段和未展示商品，点重新分析，比对完整输入。首包序号 0 应报格式错误，重新分析后序号 1 可用。注入不兼容、非法、逆序和重复结果，临时加锁，改动按钮造成歧义或缺失；最后在格式错误状态手选小盲注。
+- P：打开和关闭菜单，长按 R 同种子重开，选盲、回主菜单、切换两次档案、继续同牌面，遇到解锁提示由窗口点继续。对照 `public-blinds.png` 与请求中的 `blindProgress`。旧回包不得影响重新建立的请求。
+- S：起始资金与高牌等级提高。翻面、替换背面点数、揭示、同牌离区重入，手选出牌、收款、刷新商店、离开，检查每次新局面和迟到结果。
+- N 不接来源；U 启用额外规则。C 在 4× 时关闭，再手选盲注；O 复制 C 的游戏设置和独立开关后重启，检查仍关闭并从窗口重新开启。
+- D：在面板上按下，移到手牌上松开，检查牌桌没有收到释放。手选并弃五张后，在补牌中连续点击 4× 和关闭。为命中短窗口，期间只由客户端采集 `pending.png`。检查同帧按下并松开关闭按钮时 4× 仍待生效，恢复操作后仍为原版 2×，下一次手选牌恰好收到一次释放。
+- V、L 固定两个跳过标签，分别使用第八底注高等级高牌与必须出五张的 Boss 起点。玩家连跳两盲，在唯一选择处等待，亲自选盲、出牌到胜负浮层。
+
+### 手牌指引
+
+```sh
+run B-H-24 B-HF-24
+run B-HT-24 B-HV-24
+run B-HB-24
+```
+
+这些用例沿用 B 的窗口入口，选盲后由 `tests/client/hand.lua` 向当前请求交回受控结果。所有选牌、换位和提交都通过窗口完成。检查 `timing` 中的操作顺序、目标和提交后效，并核对命名截图与同次的 `request*.json`：
+
+- H：即时出牌建议更新为弃牌，旧版本与开始操作后的更新被拒绝。部分、误选、多选、隐藏、纠正、重新分析后提交一次；核对 `wrong.png`、`corrected.png` 和下一手公开历史。
+- HF：空结果、重复目标、超限、五张目标。四张时没有确认框，五张时分别禁用点击、限制一次点击、隐藏按钮、锁定输入和暂时清空回调，恢复后原建议仍可用。摘除确认按钮、改错回调、增加同名目标或替换节点后，即使恢复原按钮也必须重新分析。最后手动出牌；把剩余弃牌设为零，旧请求和新弃牌建议都应被拒绝。
+- HB：连跳两盲，进入要求五张牌才能计分的 Boss。返回菜单切换档案后继续，确认新请求含 `bl_psychic`，手出一张，检查少一手且零分。随后在隔离局面换成同分数要求的 `bl_eye` 再停用它，两次均应拒绝旧回包并发送更新后的规则。
+- HT：将第二张牌设成与第一张相同的牌面，拖动交换，分别选择替代物和原对象。将当前目标移出后放回原位，输入内容相同，原回包仍应失效。
+- HV：翻面后改变隐藏牌面，再翻开确认公开输入变化。手动弃掉背面牌，改变弃牌区该牌的点数，完整输入应保持一致。手动打出背面牌，在出牌区实际翻开后核对历史。
+
+### 面板和窗口输入
+
+```sh
+run B-A-24 B-I-24 B-F-24
+# I_RUN 为上一步 B-I-24 输出的隔离目录名。
+run --restart "$RUNS/$I_RUN/.local/share/love/Balatro/settings.jkr" B-IR-24
+```
+
+- A：核对 `details`、`candidates` 的分页、长名称、评分和无效字段，下一版弃牌建议在 `revised` 不再显示旧候选。检查 `partial`、`wrong`、`ready` 和 `reanalyzed`。将指针悬停在牌上，点击空白，面板内右键、调速、拖过手牌、隐藏与呼出。`timing` 的 `blank room` 和 `panel isolated` 应指向同一次原生按下，已选两张不变，牌桌右键再正常清除选择。
+- F：另需 `xwininfo`。在标题上按下鼠标，分别打开游戏菜单和将焦点移到私有显示的根窗口，松开后返回。检查 `menu-returned`、`blur-returned` 和 `timing`，面板手势不传入牌桌；两次恢复后的下一次手选各产生一次按下、释放和选牌。
+- 另跑 `B-G-24`，对照 `locked`、`locked-compact` 和两张 `revalidated` 截图。等待时保留同一动作和耗时，移除金框；解锁后重新指向原按钮，歧义或失效时清掉建议。
+- I：第八底注，五张小丑牌、两张消耗牌和五张出牌目标。对照 `inventory`、`consumable` 与移走面板后的 `uncovered`。分别隐藏精简计时和完整战绩，滚轮放大至 110%，拖至右下角锁定，尝试移动及缩放。在 1280×720、1024×768、1600×900 间切换，检查 `locked`、`narrow`、`hidden-narrow`、`restored-narrow`、`large`、`returned`。
+- IR：仅复制游戏设置和独立偏好。核对 `restart`、`restart-narrow`、`restart-full` 的位置、锁、大小与两组字段。点隐藏指引和复位，检查 `reset` 位置、100% 和解锁状态，再显示指引、收起并手选盲注。不能恢复上次的目标。
+
+## 单步出牌和弃牌
+
+按[隔离客户端](#隔离客户端)准备 `GAME`、`CACHE`、`RUNS` 和 `run` 函数。失焦用例还需 `xwininfo`。沿用默认种子，使用全新隔离档案。每条命令中的每个用例都单独启动客户端。示例中 `4-12` 表示 4×、12 FPS 上限，不是实测帧率。
+
+```sh
+run S-MP1-24 S-AP1-24 S-MD1-24 S-AD1-24
+run S-Cuts1-24 S-Gestures1-24 S-Draw1-24 S-Score1-24
+run S-Guard1-24 S-Early1-24 S-Reply1-24 S-Pause1-24 S-Menu1-24 S-Exit1-24
+for sample in 1-24 4-24 4-12; do
+    run --jobs 1 S-Race"$sample" S-Race"$sample"
+done
+```
+
+- `MP`、`MD` 是窗口手动对照，`AP`、`AD` 是单步。先在无来源时按 F9，再连接隔离建议源。误选第 5 张，目标为第 1、2 张。对比实际选中对象、提交数和补牌后的 `request*.json`。出牌后应剩 3 手、4 弃、16 分，弃牌后应剩 4 手、3 弃、0 分。下一建议不能自行执行。
+- `Cuts`、`Gestures` 在首步前、纠错和选牌途中、选齐后用窗口点击、短按、右键、拖动和急停接管。另让 1 秒和 5 秒的旧任务到期。`Draw`、`Score` 在提交后的补牌和计分中操作，检查锁内停止和解锁后的手选。
+- `Guard` 暂时禁用确认，随后摘除节点、切换公开盲注状态、改变余额、使原牌离区后重现、改变选择、关闭助手、延迟建议。`Early` 在纠错前更换确认目标，`Reply` 只在迟到结果交回时替换确认回调。`Pause`、`Menu`、`Exit` 覆盖菜单按下到打开、失焦、原局面与改变选择的对照、暂停中停止、重开和回主菜单。
+- `Race` 在选齐时右键、按 F10 并在同一窗口回调释放旧任务。另用客户端内注入在最后复核后停止，在同目标重新分析、重新授权后唤醒旧任务，并让新授权等待临时锁，最后在游戏写入出牌张数后立即停止。窗口输入与内部注入分开记录。前者不能证明物理按键延迟，后者不能代替窗口按键。
+
+检查每次 `evidence/result` 为 `ok`，并核看 `evidence/timing` 的序号、帧、单调时钟、输入、授权、任务、派发、原生调用和资源。`Race` 用 640×360 窗口，其他用例为 960×540。用 `initial` 到 `final` 的帧数差除以时间差检查实际帧率；主机繁忙时，两个上限未必能分出高低。
+
+`native out` 的增量是游戏已接受的张数，不能用回调返回值代替。旧任务的 `old wake` 后只能有 `blocked`。`final` 后仍要能手选。截图在该次运行的 `.local/share/love/Balatro/` 下，对照 `wrong.png`、`running.png`、`stop.png`、`pending.png`、`confirmed.png`、`settled.png` 与 `player.png` 检查目标和实际提示。
+
+## 单步、暂停与调速联验
+
+先跑[单步出牌和弃牌](#单步出牌和弃牌)的手动、单步和接管对照。再用下方定向检查中 `X-X-24` 保存的原版 2× 设置启动 `J`。用 `--restart` 时，以 `timing` 的 `runtime` 行中游戏实际读到的倍率为准，`trial.json` 中的 `native` 是新建档案的默认值。用例名末尾是面板选择的倍率和帧率上限。`Restart` 则只检查原值，不选档。
+
+```sh
+joint() { run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" "$@"; }
+joint J-Panel1-24 J-Panel4-24 J-Interrupt4-24 J-Isolate4-24
+joint J-Mixed1-24 J-Mixed4-24 J-Switch1-24
+# SWITCH_RUN 取刚才 J-Switch1-24 的目录名。
+run --restart "$RUNS/$SWITCH_RUN/.local/share/love/Balatro/settings.jkr" B-O-24
+joint J-Pause4-24 J-Reenter4-24 J-Quit4-24
+# QUIT_RUN 取刚才 J-Quit4-24 的目录名。
+run --restart "$RUNS/$QUIT_RUN/.local/share/love/Balatro/settings.jkr" J-Restart4-24
+for sample in 1-24 4-24 4-12; do
+    for repeat in 1 2; do
+        joint J-Button"$sample" J-Draw"$sample" J-DrawTake"$sample" J-ScoreTake"$sample"
+    done
+done
+for rate in 1 4; do
+    joint J-Clock"$rate"-24 J-Score"$rate"-24 J-Cash"$rate"-24
+    joint J-DrawCut"$rate"-24 J-ScoreCut"$rate"-24 J-CashCut"$rate"-24 J-CashTake"$rate"-24
+done
+```
+
+`tests/client/joint.lua` 只挂载在测试副本。每次检查 `evidence/result`、`timing`、`request*.json` 和隔离档案内的截图。输入来自窗口，短按组合由客户端调用私有显示上的 `xdotool`，同帧与否看实际收到的帧号。`release` 是内部重放过期任务，应始终被挡。记录中的 `initial` 到 `final` 可用于计算实际帧率。
+
+- `Panel`：同帧单步和停止，两种先后都不得派发；再让面板和牌桌按两种顺序接收点击，牌桌各选中一次。`Isolate`：误选、悬停、空白、改速、拖过手牌、面板左右键，最后确认原授权只提交一次。
+- `Mixed`：点手牌后把光标移到可用的出牌按钮，同帧穿插面板点击。正反序与拖动都不能意外出牌。原版每次更新只处理一对左键手势，两个牌桌点击夹面板时保留第一对，下一帧不补点。接管后再点倍率应保留新选择，反过来则恢复原值。`Switch`：同帧连点关闭或开启两次，检查仅明确开启才有新请求。最后保持关闭，用 `B-O` 从隔离设置重启并手动开启。
+- `Interrupt`：无源、执行中和等待未回包时隐藏面板按 F10；在面板关闭、重开及来源断开、恢复后检查旧任务。`Pause`：菜单中 F8 关闭或 F10 停止，比赛信息弹窗中由夹具改变选择，另测菜单和失焦返回后原授权继续。`Reenter` 从主菜单继续，比较两份请求的公开手牌。`Quit` 在授权后退出；`Restart` 以同种子重启，仍需玩家授权。
+- `Button`：零间隔选牌后确认按钮尚不可用，下一帧复核后才提交。`Draw`：补牌中登记另一档，等下一手才生效。重放旧任务不提交，再点单步才可出牌。`Score` 在途失焦后返回，计分中改速。`Cash` 用升级高牌的起点，等收款可用才换档。`Cut` 用 F10，`Take` 用牌桌右键接管（收款场景增加一张小丑牌），只在安全时恢复 2×。核对旧任务到期、资源和下一次手选或收款。
+- `Clock`：观察器设置本次任务到期时间，分别等待 0.5、5 和 0 秒。核对 `due delta` 和独立 250 毫秒截止点的 `deadline`，以单调实秒计算。这是计时夹具，不测推理耗时。
+
+## 定向检查
+
+```sh
+run --seed JPALT24 T-R-24 T-R-24
+# 两次同种子 T 原生比较一致后，再与以下两次逐一比较。
+run --seed JPALT24 T-1-24 T-4-24
+run W-W-24 M-Q-24 X-R-24 X-R-24 X-X-24
+run U-U-24
+run M-E-24
+run M-V-24
+run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" X-X-24
+```
+
+- U：仅在本次隔离副本中加入 `tests/extra`，让每轮出牌次数增至 5，验证额外规则启用时拒绝 1× 与 4×，查看隔离档案内的 `unsupported.png`。观察驱动放在测试 HOME 下的 `probe/`，由独立 Steamodded 副本在加载结束后挂载，不登记为规则模组。
+- T：换种子、补牌时制造长帧、额外延迟回调。保持驱动版本一致，比较器会保留回调源码位置。
+- W：普通新局，窗口选择盲注、选牌、弃牌、补牌中改速、恢复。检查 `evidence/window*.png` 和隔离档案内的 `pending.png`。
+- Q：原值 2×，以 4× 进入回合结算，登记恢复，等收款可用后交还。与 M 原生轨迹比较。
+- E：胜利已确定但结果浮层尚未打开时，用游戏的 Escape 回调打开和退出普通菜单。检查 `timing` 中暂停、恢复仍为 4×，实际胜利后才恢复原速。
+- V：比较器负对照。第 8 步仅在查询可用目标期间禁用第一张兑换券，余额、价格和库存保持不变。对比同版 M 原生轨迹应退出 1，首差是 `boundary|8|cash` 少了 `redeem1`。其他可用性按区域和槽位与对应 `area`、`card` 身份记录一起核对；出牌、弃牌可选择与当前能否提交分开记录。
+- X：原值 2×，窗口切档与恢复；在补牌和计分中登记、取消，检查非法请求。重开后再带着覆盖保存并退出。`X_RUN` 选择该次隔离运行名。重启复查原值；重开全轨迹和设置恢复分别判断。
+
+## 库存消耗牌
+
+当 `actions` 包含 `use` 时，`areas.consumeables.cards` 中可以使用的牌带有 `use` 规则。`area='hand'` 表示需要手牌，`min`、`max` 为当前允许选中的张数范围，注意 `forced` 及 `editionless` 限制；`area='none'` 时两者均为 0。`remove` 区分永久移除所选牌、随机手牌及其他可移除的小丑牌。例：`{kind='use', item=1, cards={1,2}}` 指向本次请求中的第一张库存牌及前两张手牌。无需选择时省略 `cards` 或传空表。`submissions` 的 `use` 记录仅含本次观察期间实际耗用的库存牌 `key`、回合与使用前可见的目标牌。见[使用指引](features/consumables.md)。
+
+```sh
+run Y-MS1-24 Y-MH1-24 Y-MM1-24
+run Y-AS1-24 Y-AH1-24 Y-AM1-24 Y-GS1-24
+for sample in 1-24 4-24 4-12; do
+    run Y-RS"$sample" Y-RH"$sample" Y-RM"$sample" Y-RH"$sample"
+done
+```
+
+使用默认种子。第二个字母 S、H、M 分别为太阳、倒吊人、隐者。以 M 开头的用例走窗口手选，A 由窗口授权单步，R 在授权与派发间停放本地任务，分别检查窗口急停、到期旧任务、最后复核后先停、重新授权、锁定、原生接受后再停。G 检查非法参数、隐藏牌面配对、暂时禁点、控件替换、离区重现和同名牌换位。
+
+核对 `evidence/timing` 中的 `initial`、`dispatch`、`native in/out`、`settled` 和 `player`，手动与单步的首次及结算后 `request*.json` 应分别一致。仅授权的两张牌变红桃或从牌组移除，隐者使余额从 4 变为 8；每次只耗用一张，下一次手选应命中。核对隔离档案截图 `wrong`、`partial`、`ready`、`full`、`hidden`、`waiting`、`stopped` 和 `settled` 中的按钮与警示。
+
+```sh
+run Y-BW4-24 Y-BE4-24 Y-BX4-24
+run Y-AX1-24 Y-AA1-24
+run Y-NM1-24 Y-UM1-24
+```
+
+- BW、BE、BX：在翻转小丑牌的首领盲注下，分别检查命运之轮、灵质和妖法。仅改变背面小丑牌的版本时，前两份请求应完全一致。翻正后，有可见的无版本小丑牌才列出使用建议；授权后失去资格，`native refused` 前须为零提交。恢复条件后，重新授权只使用一次。
+- AX、AA：金注手牌阶段使用库存妖法、生命十字章。正面小丑牌的永恒属性变化应使原授权失效，背面仍保持未知。核对新授权只耗用一次，永恒牌留在场上，其他牌按实际效果移除。
+- NM、UM：在商店中使用库存里的隐者。选中后急停保留原牌，重新授权后余额从 51 变为 71。UM 仅在核对使用结果的一刻遮住计数，`unconfirmed` 应显示“结果待确认”；再次按单步不能重试，玩家仍可自行前往下一回合。
+
+## 商店单步验证
+
+[商店指引](features/shop.md)的建议只在 `phase='shop'` 生效。动作格式：
+
+- `{kind='buy',area='shop_jokers',slot=1}`：普通买入，`slot` 从当前请求对应区域的第一张牌起算。`canBuy` 表示资金和容量允许入库。
+- `{kind='sell',area='jokers',slot=1}`：售出，区域也可以是 `consumeables`。看牌上的 `canSell` 和 `sell`。`blocked` 是不可交易的原因。
+- `{kind='reroll'}` 或 `{kind='leave'}`：重掷或离开。`rerollCost` 是本次费用，`balanceFloor` 是余额下限。`purchases`、`rerolls` 是本局累计购买、重掷次数。
+
+`canBuyAndUse` 和 `canRedeem` 分别描述原生即买即用和兑换的可用性，不能作为普通买入许可。来源只引用本次局面，不能传入按钮或游戏对象。
+
+按上文准备隔离环境和 `run` 函数。在 Bash 中使用默认种子。`D` 使用普通白注、高等级高牌、起始资金和两张小丑牌；准备至第一家商店后，窗口输入和受控建议分别走游戏和助手的正常入口。`Playing` 调整货架类型概率，`Item` 增加持有的消耗牌。为区分实际帧率，最后一组用较小窗口，单独在低负载下运行。
+
+```bash
+run D-{Normal,Manual,Before,Final,Mouse,Accepted}_{buy,sell,reroll,leave}1-24
+run D-{Return,Transfer,After,Window}_buy1-24 D-{Return,Window}_sell1-24 D-After_{reroll,leave}1-24
+run D-Trade_sell1-24 D-Item_sell1-24 D-{Playing,Planet,Guard,Limits,Renew}_buy1-24
+run --jobs 3 D-Credit_sell{1-24,4-24,4-12} D-Credit_sell{1-24,4-24,4-12}
+```
+
+每次检查 `evidence/result`、`timing` 和 `request*.json`，对照隔离档案中的截图。`timing` 前三列是顺序、帧和实秒；状态行从事件名后依次记录余额、购买数、重掷数、货架、小丑牌和消耗牌的本地编号、三种商店锁、阶段和单步状态。编号只用于隔离观察。
+
+- `Manual` 与 `Normal` 对照手动和单步，比较同一局面、目标、资源、最终库存与阶段。`Mouse` 在首步前点牌接管，`Before` 在最后一步前按 F10，`Final` 在最后复核后注入停止，三者均不得提交。`Accepted` 在确定后效后停止。核对旧任务、迟到回复和下一次玩家操作。
+- `Return` 在原生回调返回处停止，`Window` 从同一动作发出后用窗口 F10。购买另在同物入库前后用 `Transfer`、`After` 切断，入库、购买次数和余额必须吻合。重掷、离开的 `After` 在原生取锁后用窗口 F10。以实际命中顺序为准。
+- `Trade` 先卖后买，两次授权。`Credit` 命中售出已入账、原物未离区，随后只观察新的购买建议。每档两次，核对 `fps`、取锁、入账、停止、离区及最终余额。`Item` 售出消耗牌，`Planet`、`Playing` 检查消耗牌和游戏牌进入各自区域。
+- `Guard` 由玩家重掷后，分别改变余额、替换同槽同面商品、同时改变两者，再查离区重入、价格、按钮和选择。`Limits` 对比隐藏信息变化前后的完整输入、不可用原因和可重排的小丑牌区域。余额为零且两张小丑牌均为永恒时，唯一可选的商店交易是离开。`Renew` 对同一目标重新授权，旧任务不得生效；临时禁用按钮时等待，恢复后只提交一次。
+
+```bash
+run D-{Full,Move}_sell1-24 D-{Orange,Gold,Unclear}_buy1-24
+run D-Hold_{reroll,leave}1-24 K-Hold_pass1-24
+```
+
+- `Full` 在满栏且两区都有选择时核对两条路径：原生联动取消后可继续售出；同一帧另选货架商品则停止。`Move` 拖动两张相同的牌，区分手动换位、单步中换位、离区重入和同槽替换。核对实际售出对象和剩余对象。
+- `Orange`、`Gold` 检查易腐轮数、租金、变化后的失效和背面配对。`Guard` 的余额、换货及组合三种变化须显示失效；`Renew` 只显示等待。
+- `Hold` 在窗口按住重掷、离店和跳过卡包按钮。核对未按下时建议可更新，按住期间拒绝迟到回复、无重复请求。拖出取消保留原目标，原地松开只提交一次。
+- 对照 `Manual` 和 `Normal` 的交易前后请求。`transactions` 只记录本局观察到的已确认交易，独立于 `history` 和 `submissions`。`Trade` 验证首笔记录不会被建议源修改。`Unclear` 在购买回调后临时改变余额，入库且购买数已变仍须待确认；F10、F9 和旧任务都不得补交，恢复余额证据后只确认一次。
+
+### 卡包
+
+[开包和选择](features/packs.md)分属不同请求。每个下标都从本次请求的 1 开始：
+
+- 商店：`{kind='open',slot=1}` 对应 `areas.shop_booster.cards[1]`。检查公开的 `cost`、`canOpen` 和 `blocked`。`size`、`choices` 是卡包提示中的候选张数和可选次数，包含当前修正，次数不超过张数。未开包时没有候选牌面。扣款、购买次数增加和新包区出现后，按实际揭示的内容请求一次。
+- 包内：`choices` 是当前剩余次数。`{kind='pick',slot=1}` 指向 `areas.pack_cards.cards[1]`，`canPick` 表示有合法选择。带 `use` 的牌当场使用，沿用消耗牌的目标规则。例如 `{kind='pick',slot=1,cards={2,3}}` 选择该牌并作用于手牌 2 和 3。原物入库或使用后，等待剩余次数减少或退出包区。
+- 包内已揭示的牌和持有物沿用商店的 `eternal`、`perishable`、`perishTally`、`rental`、`rentalRate`。`remove='otherJokers'` 不移除永恒小丑牌。公开条件改变后，旧建议与授权失效。
+- `{kind='pass'}` 跳过本包剩余选择。退包须看到原控件移除、阶段恢复。重新进店后，下一次操作只认新请求中的目标。
+
+`packs` 按观察到的结算顺序记录 `open`、`pick` 和 `pass`，包括底注、回合和适用的牌面、费用、选择前次数及作用目标。包内使用只记一次 `pick`。库存消耗仍记在 `submissions`，普通商店交易仍记在 `transactions`。背面手牌只记录可见信息。
+
+```bash
+run K-{Manual,Normal,Window}_{pick,pass,sun,remove}1-24
+run K-Normal_{double,standard}1-24 K-Guard_{pick,sun}1-24 K-History_sun1-24
+run K-Order_remove1-24
+run K-{Follow,Take}_remove1-24
+run K-Gold_{terms,ankh,hex}1-24
+run K-Unclear_{open,pick,pass,sun}1-24
+for sample in 1-24 4-24 4-12; do
+    run K-Race_pick"$sample" K-Race_pass"$sample" K-Race_remove"$sample" K-Race_remove"$sample"
+done
+```
+
+- `K` 使用隔离档案，在首店测试。夹具提高初始资金和高牌等级；`sun`、`remove` 指定秘术包内第一张为太阳或倒吊人。`pick` 选小丑牌，`standard` 选游戏牌，`double` 将两张牌的包设为可选两次，剩一张时仍需新授权。`pass` 先选中牌以保留旧按钮引用，再跳过。
+- `Manual` 由窗口点牌和按钮；`Normal` 用 F9 并重复触发；`Window` 先在到期任务前点另一张牌接管，再重新授权，在原生接受后按 F10。`Race` 分别在首步、确认前按 F10 并同帧释放旧任务，另在最后复核后和原生接受后同步停止。每次重新授权前重新设置采样倍率。检查 `timing` 的实际派发速度和帧率、原生接受与自然后效的先后，以及下一次玩家输入。
+- `Guard` 核对未开包与背面目标的成对请求、费用和选择数变化、候选张数和次数上限、按钮重建、对象离区重入、两包同面牌及旧任务。`History` 先重掷再用库存隐者，检查三类历史及请求副本。`Unclear` 只在同步回执检查时遮住一项原生证据，同帧恢复；自然结算后 F9、F10 和旧任务仍不能补交。
+- 金注 `Gold_terms` 核对待选、确认时的租金与易腐轮数，分别改变租金和轮数，旧授权不得提交。`Gold_ankh` 和 `Gold_hex` 改变背面及正面小丑牌的永恒状态，核对请求、撤权和重新授权后的实际保留、移除、复制或版本变化。
+
+`K-Order_remove1-24` 在秘术包内分别移动小丑牌和手牌，再用倒吊人。每次移动和最后的使用各需一次新授权。核对 `move`、`ordered`、`effect targets` 和牌组后效：原第 1 张移到第 3 位，移除的是新顺序前两张。重排不花选取次数，也不重复扣包价。
+
+`Follow`、`Take` 在同一类包中改用库存太阳。手动把第一张目标拖到第三位后，原指引仍跟随同两张手牌。`Take` 在授权后才拖动，旧任务必须停止。再次单步只耗用库存太阳，核对目标花色、使用记录及剩余包内选择。
+
+## 选盲、跳盲与回合收款
+
+选盲的 `blinds` 按公开顺序给出分数要求 `required`、过关基础奖励 `reward` 和可见标签 `tag`。轨道标签已揭示时还给出 `orbitalHand`。`phase='cash'` 且 `actions` 含 `cash` 时可以回复 `{kind='cash'}`。`payout` 是实际可领总额，`reward` 仅是盲注奖励；获救时没有达标分数。历史里的 `rule`、`tag` 记录选盲时看到的规则和跳过选项，`payout` 记录结算金额。出现选项不表示已经执行。
+
+手动等待时只保留显示文字。开始操作后若暂时禁点，`plan()` 可返回原动作，`ready=false` 且 `node=nil`。只在重新就绪并复核同一目标后才允许派发。旧按钮消失、被替换或动作失效后须重新分析和授权。
+
+```sh
+run C-MM1-24 C-MA1-24 C-LM1-24 C-LA1-24
+run C-MP1-24 C-LP1-24
+run C-MG4-24 C-LG4-24
+for speed in 1-24 4-24 4-12; do
+    run C-MR"$speed" C-LR"$speed" C-MR"$speed" C-LR"$speed"
+done
+run B-G-24 B-P-24 B-S-24 B-V-24 B-L-24 B-N-24
+```
+
+`C` 使用 `tests/client/round.lua`。首字母 M 从第八底注、40 金、高等级高牌、五张小丑牌和两张消耗牌起步。选小盲注，窗口手打一张，等提现按钮出现。此时可收款或重排五张小丑牌。核对基础奖励 3、剩余手数奖励 3、利息 5，余额从 40 到 51 一次，再由玩家刷新。L 从投资标签、双倍标签和灵媒起步。连跳两盲，检查标签和跳过次数，拒绝跳过 Boss。选灵媒后手动打完四手，停在失败浮层。
+
+第二个字母 M 为玩家手动，A 为正常单步。比对对应的 `evidence/request*.json`、`timing` 中的目标、阶段、标签、金额和下一次玩家输入。G 替换隐藏信息、错换回调、摘下或替换按钮并改变相关资源，复原后由玩家点击接管。R 记录同帧急停、旧任务到期、最后复核后停止、重新授权、临时禁点和接受后停止。分别核对窗口事件和内部切点；每个动作只能接受一次。检查实际帧率能区分压力样点，并查看隔离档案内的命名截图。
+
+`blinds[].tagDollars` 是标签提示里按已出牌手数、未用弃牌次数或跳盲次数计算的当前金额。跳盲次数要计入眼前这一次。标签尚未揭示或已离开选项区时不提供金额。比较以下运行的请求、窗口截图和实际余额：
+
+```sh
+run C-HA1-24 C-DA1-24 C-KA1-24 C-TA4-24
+run C-MW1-24 C-LW1-24
+run C-MU1-24 C-LU1-24 C-CU1-24
+```
+
+- H、D、K 分别核对 Handy、Garbage、Skip 的原生提示。改变计数后，旧授权必须撤销；隐藏金额的成对请求应相同。重新揭示后再次授权，核对入账。
+- T 从游戏教程入口开始，通过窗口略过各段提示、打完小盲注、提现、离店。核对未开放的标签行不提供跳过选项，商店教程结束后能跳过大盲注，停在 Boss。
+- P 在选盲、跳盲和提现按钮上按住鼠标，先移开松手，再测试原地松手。按住期间不发新请求，也不接收迟到建议。取消时已有指引仍指向原按钮；若尚未收到建议，松手后重读局面请求一次。游戏接受后要到下一决策点才再请求。检查 `holding`、`held frames`、`request` 和 `accepted` 的顺序。
+- W 在游戏接受后先按窗口 F10。与 R 的内部切点分开看，须在下一决策就绪前命中。手动提现后直到结算板退出应等待就绪；对照 G 在原地移除按钮回调时应报失效。
+- U 在最后复核后触发原生按钮冷却，让真实点击不被接受。M、L、C 分别针对选择、跳过、提现。窗口 F10、再次 F9、旧回包和旧任务均不得造成补交。按钮冷却结束后仍无接受证据，应持续显示“结果待确认”。
+
+## 手牌和小丑牌重排
+
+当 `actions` 包含 `reorder` 时，只能选择 `areas.hand.reorder` 或 `areas.jokers.reorder` 为 `true` 的区域。一次建议只重排一个区域。`moves` 按执行顺序列出移动，每张牌在列表中最多出现一次。`card` 是**本次请求发出时**的下标，`to` 是**这次移动后**的落位，两者均从 1 开始。例如：
+
+```lua
+{kind='reorder', area='hand', moves={{card=1,to=8}, {card=2,to=8}}}
+```
+
+八张手牌中，先把原第一张移到末位，再把原第二张移到末位。第二步移动的是此时的第一张。空列表、重复对象、非连续数组、越界或无需移动的步骤会使整条建议失效。`plan()` 在 `ready` 时给出本步真实对象 `card`、当前位置 `from` 和落位 `to`。手动拖动按实际顺序更新，授权期间则只认可本步预期的次序变化。使用说明见[移动手牌和小丑牌](features/reorder.md)。
+
+`orders` 记录已观察到的稳定换位，包括建议返回前的手动拖动。每条记录包含区域 `area`、回合 `round` 和下标数组 `order`。下标从 1 开始，以当前阶段、当前回合中这组牌第一次落稳时的顺序为准。重新分析不改变基准。换区或增减牌后重新建立基准，不把成员更替记成换位。
+
+按上文准备独立客户端与 `run` 函数。`O` 由 `tests/client/reorder.lua` 驱动；`H`、`J` 分别表示手牌、小丑牌。默认种子、普通白注、独立启动。用例中的同面牌、持有的小丑牌和高等级高牌是测试起点。窗口操作与客户端内的竞争条件注入分别记录。
+
+```sh
+run O-HM1-24 O-HA1-24 O-JM1-24 O-JA1-24
+run O-HCut1-24 O-JCut1-24 O-HGuard1-24 O-JGuard1-24
+run O-HView1-24 O-JView1-24 O-HPending1-24 O-JPending1-24
+run O-HReturn4-24 O-JBlind1-24
+run O-JCash4-24 O-JShop4-24
+run O-HSelect1-24 O-JSelect1-24 O-HSilent1-24 O-JSilent1-24
+run O-HRecover1-24 O-JRecover1-24 O-HChanged1-24 O-JChanged1-24
+run O-HReplace1-24 O-JReplace1-24
+for sample in 1-24 4-24 4-12; do
+    run O-HRace"$sample" O-JRace"$sample" O-HRace"$sample" O-JRace"$sample"
+done
+```
+
+- `M` 通过窗口拖动，`A` 按一次 F9。核对 `evidence/timing` 中的两次实际落位、最终全序、资源与下一次手选，并比较同一区域两次运行的 `request1.json` 和 `request2.json`。`Cut` 在首次落位后由玩家拖动第二张，检查原移动保留、后续派发取消、指引从新位置继续。
+- `Select` 在回包前点击牌，核对新请求的选择、旧回包拒收、手动指引和重新授权。`Silent` 不返回建议，窗口连拖两次，比较 `request1.json`、`request3.json` 与 `M`、`A` 的起止请求。重新分析和离区重现都不能新增换位。
+- `Guard` 在授权后交换同面牌，让原对象离区并在同一帧回到原槽，再改变选择。旧授权每次都应被挡住，最后一次新授权才能移动。`View` 成对比较背面牌的可见输入，翻面后检查非法下标、区域、临时不可见和牌面或售价变化。
+- `Recover` 只在第一次落位的同步核对时遮去一个位置编号，等游戏自行恢复后检查新建议、无续做。`Pending` 持续遮去编号；`Changed` 在缺证后换位再手动拖回；`Replace` 让同一对象离区再回到原位。后三者都应保持待确认，未重试，玩家仍能操作。
+- `Return` 窗口出牌、收款、离店、再选盲，按固定位置弃牌至原对象重现，释放旧任务并再次手选。`Blind` 在选盲画面移动小丑牌，保留原有选择和跳过操作。
+- `Cash` 和 `Shop` 在收款与商店画面各做三轮小丑换位：手拖两次、首步后停止再授权、一次授权移两次。核对最终回到原序、六次落位记录和余额，再通过窗口收款或离店。
+- `Race` 使用 640×360，其余使用 960×540。检查窗口 F10 同帧撤权与旧任务释放、重复授权、最后复核后内部停止、临时锁、首次及末次落位后内部停止。用 `start` 至 `final` 帧数差除以实秒差核对实际帧率。`result` 为 `ok` 后还要看 `timing` 与隔离档案下的 `first`、`second`、`details`、`hidden`、`takeover`、`left`、`pending`、`player` 等截图，核对实际方向、位置、状态和窗口命中。

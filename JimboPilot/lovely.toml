@@ -1,0 +1,55 @@
+[manifest]
+version = "1.0.0"
+priority = 100
+
+# Override only timing reads. Options, save channels and startup keep using
+# the live native value. Preserve line numbers for client trace comparison.
+
+[[patches]]
+[patches.regex]
+target = "game.lua"
+pattern = 'self\.SETTINGS\.GAMESPEED'
+position = "at"
+payload = "(G.JIMBOPILOT_SPEED or self.SETTINGS.GAMESPEED)"
+
+[[patches]]
+[patches.regex]
+target = "card.lua"
+pattern = 'G\.SETTINGS\.GAMESPEED'
+position = "at"
+payload = "(G.JIMBOPILOT_SPEED or G.SETTINGS.GAMESPEED)"
+
+[[patches]]
+[patches.regex]
+target = "blind.lua"
+pattern = 'G\.SETTINGS\.GAMESPEED'
+position = "at"
+payload = "(G.JIMBOPILOT_SPEED or G.SETTINGS.GAMESPEED)"
+
+[[patches]]
+[patches.regex]
+target = "tag.lua"
+pattern = 'G\.SETTINGS\.GAMESPEED'
+position = "at"
+payload = "(G.JIMBOPILOT_SPEED or G.SETTINGS.GAMESPEED)"
+
+[[patches]]
+[patches.regex]
+target = "functions/common_events.lua"
+pattern = 'G\.SETTINGS\.GAMESPEED'
+position = "at"
+payload = "(G.JIMBOPILOT_SPEED or G.SETTINGS.GAMESPEED)"
+
+[[patches]]
+[patches.regex]
+target = "functions/misc_functions.lua"
+pattern = 'G\.SETTINGS\.GAMESPEED'
+position = "at"
+payload = "(G.JIMBOPILOT_SPEED or G.SETTINGS.GAMESPEED)"
+
+[[patches]]
+[patches.regex]
+target = "functions/state_events.lua"
+pattern = 'G\.SETTINGS\.GAMESPEED'
+position = "at"
+payload = "(G.JIMBOPILOT_SPEED or G.SETTINGS.GAMESPEED)"
