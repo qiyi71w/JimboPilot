@@ -44,6 +44,9 @@ local observed, submissions, concealed
 scene.shop = assert(SMODS.load_file('shop.lua'))(cardView,function()
     if observed and observed.shop then observed.submitted = true end
 end)
+scene.pack = assert(SMODS.load_file('pack.lua'))(cardView,revealed,scene.shop,function()
+    if observed and (observed.shop or observed.pack) then observed.submitted = true end
+end)
 
 -- Record only accepted cards, in the game's submission order. Neither a
 -- suggestion nor selection alone establishes a play. Never retain card refs
@@ -51,6 +54,7 @@ end)
 function scene.track(log)
     if not log then
         scene.shop.track(nil)
+        scene.pack.track(nil)
         scene.reorder.reset()
     end
     if submissions ~= log then
@@ -132,7 +136,7 @@ end
 local highlight = Card.highlight
 function Card:highlight(value)
     if observed and (observed.faces and observed.faces[self] or observed.uses and observed.uses[self]
-        or observed.useItem and self.area==G.hand or observed.shop and observed.members[self] ~= nil)
+        or observed.useItem and self.area==G.hand or (observed.shop or observed.pack) and observed.members[self] ~= nil)
         and (not not self.highlighted) ~= (not not value) then
         observed.started = true
     end
@@ -216,6 +220,7 @@ function scene.capture(phase)
     if phase == 'hand' then scene.hand.capture(point) end
     scene.consume.capture(point)
     if phase == 'shop' then scene.shop.capture(point) end
+    if phase == 'shop' or phase == 'pack' then scene.pack.capture(point) end
     scene.reorder.capture(point)
     observed = point
     return point
@@ -228,6 +233,7 @@ function scene.current(point,action)
         or point.discards ~= round.discards_left or point.expired or point.submitted then return false end
     if (point.select or point.cash) and not scene.round.current(point) then return false end
     if point.shop and not scene.shop.current(point) then return false end
+    if (point.shop or point.pack) and not scene.pack.current(point) then return false end
     for name,list in pairs(point.areas) do
         local area = G[name]
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
@@ -238,7 +244,8 @@ function scene.current(point,action)
             if not scene.reorder.current(point,area) then return false end
         elseif name == 'consumeables' and point.useItem then
             if not scene.consume.inventory(point,area,list) then return false end
-        elseif action and action.shop and action.kind=='sell' and action.inventory==area then
+        elseif action and (action.shop and action.kind=='sell' and action.inventory==area
+            or action.pack and name=='hand') then
             for i,card in ipairs(list) do
                 if card.area~=area or point.members[card]~=revealed(card) then return false end
                 if area.cards[i]~=card then
@@ -258,6 +265,7 @@ end
 function scene.ready(phase)
     if phase == 'blind' then return speed.idle() and G.GAME.blind_on_deck and not G.CONTROLLER.locks.skip_blind end
     if not speed.ready() then return false end
+    if phase == 'pack' then return scene.pack.ready() end
     if phase == 'hand' then
         -- During a flip the sprite changes face at zero width, before a
         -- player can actually hit the card at its displayed position.
@@ -285,6 +293,7 @@ function scene.view(point,history)
     view.historyScope, view.blindProgress = 'observed', {}
     view.submissions = copySubmissions(submissions)
     view.transactions = scene.shop.transactions(history.transactions)
+    view.packs = scene.pack.history(history.packs)
     for _,name in ipairs(blinds) do
         local state = r.blind_states[name]
         if state ~= 'Hide' then view.blindProgress[name] = state end
@@ -330,9 +339,8 @@ function scene.view(point,history)
         view.score, view.required, view.reward = point.score, point.required, point.reward
     elseif point.phase == 'shop' then
         scene.shop.view(point,view)
-    elseif point.phase == 'pack' then
-        view.actions, view.choices = {'pick','pass'}, g.pack_choices
     end
+    if point.shop or point.pack then scene.pack.view(point,view) end
     scene.consume.view(point,view)
     scene.reorder.view(point,view,history)
     return view

@@ -19,9 +19,17 @@ local function project(node)
     return x,y,w,w*node.VT.h/node.VT.w,math.atan2(ay-y,ax-x)
 end
 
-local function mark(node,scale,color,neighbor,anchor,move)
+local function mark(node,scale,color,neighbor,anchor,move,cover)
     if node.REMOVED or not node.states.visible or node.VT.w<=0 then return end
     local x,y,w,h,r = project(node)
+    -- The pack's Use node extends behind the card. Only the exposed
+    -- strip below the card can receive a player's click.
+    if cover then
+        local _,cy,_,ch=project(cover)
+        local hidden=math.max(0,cy+ch/2-(y-h/2))
+        if hidden>=h then return end
+        y,h=y+hidden/2,h-hidden
+    end
     w,h = w+5*scale,h+5*scale
     -- Clip to the exposed part of the fan, leaving the next rank readable.
     local drag = G.CONTROLLER.dragging.target
@@ -39,7 +47,7 @@ local function mark(node,scale,color,neighbor,anchor,move)
     -- Shop prices occupy the top centre; raised inventory cards can touch
     -- the top of the screen. Keep the badge beside the price and in view.
     if not move and not anchor and G.STATE==G.STATES.SHOP and node.area
-        and (node.area==G.shop_jokers or node.area==G.jokers or node.area==G.consumeables) then
+        and (node.area==G.shop_jokers or node.area==G.shop_booster or node.area==G.jokers or node.area==G.consumeables) then
         x=x-w/2+10*scale
         y=math.max(y,h/2+25*scale)
     end
@@ -84,6 +92,10 @@ local function markers(plan,scale)
         end
         return
     end
+    if plan.pack and plan.item then
+        if plan.wrong then mark(plan.wrong,scale,red) end
+        mark(plan.item,scale,plan.item.highlighted and mint or gold)
+    end
     if plan.kind=='use' then mark(plan.item,scale,plan.item.highlighted and mint or gold,nil,'bottom') end
     if plan.shop and plan.card then
         if plan.cancel then mark(plan.cancel,scale,red) end
@@ -94,7 +106,9 @@ local function markers(plan,scale)
             if color then mark(card,scale,color,G.hand.cards[i+1]) end
         end
     end
-    if plan.node then mark(plan.node,scale,gold,nil,plan.kind=='use' and 'right') end
+    if plan.node then
+        mark(plan.node,scale,gold,nil,(plan.kind=='use' or plan.pack) and 'right',nil,plan.pack and plan.item)
+    end
 end
 
 local draw = love.draw

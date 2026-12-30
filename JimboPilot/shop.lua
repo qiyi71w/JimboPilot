@@ -39,6 +39,20 @@ local function stickers(face,card)
     if a.rental then face.rentalRate=G.GAME.rental_rate end
 end
 
+function shop.sameStickers(face,card)
+    local a=card.ability
+    return face.eternal==a.eternal and face.perishable==a.perishable and face.rental==a.rental
+        and (not face.perishable or face.perishTally==a.perish_tally)
+        and (not face.rental or face.rentalRate==G.GAME.rental_rate)
+end
+
+function shop.terms(face)
+    local terms
+    if face.perishable then terms='易腐 '..face.perishTally..' 轮' end
+    if face.rental then terms=(terms and terms..'  ' or '')..'每轮租金 $'..face.rentalRate end
+    return terms
+end
+
 function shop.capture(point)
     point.shop, point.offers = G.shop, {}
     point.floor, point.rerollCost = G.GAME.bankrupt_at, G.GAME.current_round.reroll_cost
@@ -76,9 +90,7 @@ function shop.current(point)
         if face.selected~=not not card.highlighted or card==G.CONTROLLER.dragging.target then point.started=true end
         if not face.unknown then
             if face.key~=card.config.center.key or face.edition~=(card.edition and card.edition.key)
-                or face.eternal~=card.ability.eternal or face.slots~=card.ability.card_limit or face.extra~=card.ability.extra_slots_used
-                or face.perishable~=card.ability.perishable or face.perishable and face.perishTally~=card.ability.perish_tally
-                or face.rental~=card.ability.rental or face.rental and face.rentalRate~=G.GAME.rental_rate
+                or not shop.sameStickers(face,card) or face.slots~=card.ability.card_limit or face.extra~=card.ability.extra_slots_used
                 or face.debuff~=not not card.debuff or face.seal~=card.seal then return false end
             if face.key~='m_stone' and card.base and (face.rank~=card.base.value or face.suit~=card.base.suit) then return false end
         end
@@ -137,8 +149,7 @@ function shop.bind(point,a)
         local face = point.offers[card]
         action.card, action.price = card,buy and face.cost or face.sell
         if not buy then action.inventory=list.area end
-        if face.perishable then action.terms='易腐 '..face.perishTally..' 轮' end
-        if face.rental then action.terms=(action.terms and action.terms..'  ' or '')..'每轮租金 $'..face.rentalRate end
+        action.terms=shop.terms(face)
         action.label = action.buttonLabel..nameOf(card)..(buy and ' $' or ' +$')..action.price
         if face.reason then return nil,action.label..' '..face.reason end
     elseif kind=='reroll' then
@@ -357,4 +368,6 @@ function executor.send(selected,action)
     if pending and previous~=pending and pending.node==action.node then return pending.confirm end
     return unconfirmed
 end
+-- Pack offers use the same balance floor, public terms and native controls.
+shop.affordable,shop.stickers,shop.nameOf,shop.locate = affordable,stickers,nameOf,locate
 return shop
