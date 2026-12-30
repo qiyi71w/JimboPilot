@@ -34,10 +34,11 @@ local function center(node)
     local x,y=g.transformPoint(node.VT.w/2,node.VT.h/2)
     g.pop(); g.pop(); return x,y
 end
-local function input(node,y)
+local function input(node,y,cancel)
     local key=type(node)=='string'
     local x,tx,ty=0
     if type(y)=='table' then tx,ty=center(y); tx=tx+16 end
+    if cancel then tx,ty=920,490 end
     if type(node)=='table' then x,y=center(node) elseif not key then x=node end
     clicks=clicks+1
     note('window',clicks,key and node or x,y)
@@ -616,7 +617,17 @@ end
 local function run()
     enter()
     local t,f=now(),frame
-    if suite=='Limits' then restrictions()
+    if suite=='Hold' then
+        local action={kind=kind}
+        local alt={kind=kind=='leave' and 'reroll' or 'leave'}
+        local req=requests[#requests]
+        assert(reply(req,action)); instrument(guide.plan().executor); gate.kind=kind
+        refresh()
+        local hold=dofile(os.getenv('HOME')..'/probe/hold.lua')
+        local v=hold(gate,requests,reply,refresh,input,wait,shot,note,action,alt)
+        assert(#v.transactions==1 and v.transactions[1].kind==kind)
+        assert(v.dollars==req.view.dollars-(kind=='leave' and 0 or req.view.rerollCost))
+    elseif suite=='Limits' then restrictions()
     elseif suite=='Full' then full()
     elseif suite=='Move' then move()
     elseif suite=='Orange' or suite=='Gold' then terms()
@@ -631,6 +642,7 @@ local update=love.update
 function love.update(dt)
     local before=step.status
     update(dt)
+    if gate.observe then gate.observe() end
     if before~=step.status then state('status',guide.status) end
     local ok,err=coroutine.resume(co)
     frame=frame+1

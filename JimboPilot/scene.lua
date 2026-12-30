@@ -195,6 +195,26 @@ local function buttons(point)
     point.select, point.skip, point.box, point.board = select, skip, box, G.blind_select
 end
 
+-- A native action starts on press, even before release changes the board.
+-- Match the active control or its owner, never just the mouse button.
+local function pressed(point)
+    local c = G.CONTROLLER
+    local down = c.is_cursor_down and c.cursor_down.target
+    if not down or not down.config then return false end
+    local node = down.config.button_UIE or down
+    if node==point.select or node==point.skip or node==point.cash then return true end
+    local button = node.config.button
+    if point.shop and node.UIBox==point.shop then
+        return button==scene.shop.kinds.reroll.button or button==scene.shop.kinds.leave.button
+    end
+    if point.faces and G.buttons and node.UIBox==G.buttons then
+        return button=='play_cards_from_highlighted' or button=='discard_cards_from_highlighted'
+    end
+    local card = node.config.ref_table
+    return point.members[card]~=nil and node.UIBox and node.UIBox.parent==card
+        and (button=='use_card' or button==scene.shop.kinds.buy.button or button==scene.shop.kinds.sell.button)
+end
+
 function scene.capture(phase)
     local game, r, round = G.GAME, G.GAME.round_resets, G.GAME.current_round
     local point = {phase=phase,blind=game.blind_on_deck,ante=r.ante,round=game.round,
@@ -232,6 +252,7 @@ function scene.capture(phase)
     scene.consume.capture(point)
     if phase == 'shop' then scene.shop.capture(point) end
     if phase == 'shop' or phase == 'pack' then scene.pack.capture(point) end
+    if pressed(point) then return nil,'等待就绪' end
     scene.reorder.capture(point)
     observed = point
     return point
@@ -242,6 +263,8 @@ function scene.current(point,action)
     if scene.phase() ~= point.phase or game.blind_on_deck ~= point.blind or point.ante ~= game.round_resets.ante
         or game.round ~= point.round or game.dollars ~= point.dollars or point.hands ~= round.hands_left
         or point.discards ~= round.discards_left or point.expired or point.submitted then return false end
+    point.pressed = pressed(point)
+    if point.pressed then point.started = true end
     if (point.select or point.cash) and not scene.round.current(point) then return false end
     if point.shop and not scene.shop.current(point) then return false end
     if (point.shop or point.pack) and not scene.pack.current(point) then return false end

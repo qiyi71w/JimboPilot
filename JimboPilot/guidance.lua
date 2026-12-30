@@ -193,7 +193,7 @@ end
 -- request always binds a different action even for identical targets.
 function guidance.claim()
     local plan = guidance.plan()
-    if plan and plan.executor and (not scene.round.owns(plan.kind) or plan.ready) then
+    if plan and plan.executor and not point.pressed and (not scene.round.owns(plan.kind) or plan.ready) then
         point.started = true
         return plan
     end

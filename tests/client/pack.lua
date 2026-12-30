@@ -34,13 +34,14 @@ local function center(node)
     local x,y=g.transformPoint(node.VT.w/2,node.VT.h/2)
     g.pop(); g.pop(); return x,y
 end
-local function input(node,y)
+local function input(node,y,cancel)
     local key=type(node)=='string'
     local x=0
     if type(node)=='table' then x,y=center(node) elseif not key then x=node end
     clicks=clicks+1
     note('window',clicks,key and node or x,y)
-    save('click'..clicks,JSON.encode({choice=key and node or 'click',x=x,y=y or 0,action=key and 'key' or 'click',
+    save('click'..clicks,JSON.encode({choice=key and node or 'click',x=x,y=y or 0,action=cancel and 'drag' or key and 'key' or 'click',
+        toX=920,toY=490,
         step=true,hold=.07,DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
     wait('done '..clicks,function()
         local f=io.open(dir..'done'..clicks)
@@ -607,6 +608,7 @@ end
 local function run()
     local routes={Normal={pick=true,pass=true,sun=true,remove=true,standard=true,double=true},Order={remove=true},
         Manual={pick=true,pass=true,sun=true,remove=true}, Guard={pick=true,sun=true}, History={sun=true},
+        Hold={pass=true},
         Unclear={open=true,pick=true,pass=true,sun=true}, Window={pick=true,pass=true,sun=true,remove=true},
         Race={pick=true,pass=true,sun=true,remove=true}, Gold={terms=true,ankh=true,hex=true}}
     assert(routes[suite] and routes[suite][kind] and (rate==1 or rate==4) and (fps==12 or fps==24),'unknown pack scenario')
@@ -633,6 +635,13 @@ local function run()
     assert(quote.size==#v.areas.pack_cards.cards and quote.choices==v.choices)
     if suite=='History' then v.packs[1].card.key='changed'; v.packs[1].price=999 end
     local card,box=G.pack_cards.cards[1],G.booster_pack
+    if suite=='Hold' then
+        gate.action,gate.card='pass',nil
+        local hold=dofile(os.getenv('HOME')..'/probe/hold.lua')
+        v=hold(gate,requests,reply,refresh,input,wait,shot,note,{kind='pass'},{kind='pick',slot=1})
+        assert(v.phase=='shop' and v.dollars==cash-price and #v.packs==2 and v.packs[2].kind=='pass')
+        return
+    end
     if suite=='Order' then
         reorder('jokers'); reorder('hand')
         v=requests[#requests].view
@@ -676,6 +685,7 @@ local update=love.update
 function love.update(dt)
     local before=step.status
     update(dt)
+    if gate.observe then gate.observe() end
     if before~=step.status then state('status',guide.status) end
     local ok,err=coroutine.resume(co)
     frame=frame+1
