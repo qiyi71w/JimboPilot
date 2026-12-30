@@ -12,8 +12,20 @@ function effect.limits(point,card)
     local spec, key = card.ability.consumeable, card.config.center.key
     if not spec or card.debuff then return end
     if not spec.max_highlighted and key ~= 'c_aura' then
-        -- Ankh's native check_use refuses a full row even with a live button.
-        if key == 'c_ankh' and #G.jokers.cards >= G.jokers.config.card_limit then return end
+        -- Native eligibility pools include face-down Jokers. A visible
+        -- candidate proves availability without querying those pools.
+        if key=='c_wheel_of_fortune' or key=='c_ectoplasm' or key=='c_hex' then
+            for _,joker in ipairs(point.areas.jokers) do
+                if point.members[joker] and not joker.edition then return 0,0 end
+            end
+            return
+        end
+        -- The Joker row's occupancy is public. Ankh also needs a free slot.
+        if key=='c_ankh' then
+            local count = #point.areas.jokers
+            if count>0 and count<G.jokers.config.card_limit then return 0,0 end
+            return
+        end
         if card:can_use_consumeable(false,true) then return 0,0 end
         return
     end

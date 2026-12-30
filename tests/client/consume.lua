@@ -1,7 +1,7 @@
 -- Mounted by the isolated loader. Fixtures end before the first request.
 local mode, fps = os.getenv('PROBE_MODE'), tonumber(os.getenv('PROBE_FPS'))
 local suite, effect, rate = mode:sub(1,1), mode:sub(2,2), tonumber(mode:sub(3))
-local key = assert(({S='c_sun',H='c_hanged_man',M='c_hermit'})[effect])
+local key = assert(({S='c_sun',H='c_hanged_man',M='c_hermit',W='c_wheel_of_fortune',E='c_ectoplasm',X='c_hex'})[effect])
 local guide, step, speed = JimboPilot.guidance, JimboPilot.step, JimboPilot.speed
 local now, path = love.timer.getTime, os.getenv('HOME')..'/evidence/'
 local log = assert(io.open(path..'timing','w'))
@@ -19,7 +19,7 @@ local function frames(n) for i=1,n do coroutine.yield() end end
 local function wait(label,condition)
     local start=now()
     while not condition() do
-        assert(now()-start<(label=='menu' and 80 or 15),'timeout '..label..' '..tostring(guide.status))
+        assert(now()-start<(label=='menu' and 80 or label=='cash' and 40 or 15),'timeout '..label..' '..tostring(guide.status))
         coroutine.yield()
     end
     note(label,guide.status,step.status,speed.current())
@@ -56,7 +56,7 @@ local function provider(view,reply)
     note('request',#requests,view.phase,view.dollars)
     save('request'..#requests..'.json',JSON.encode(view))
 end
-local slots=effect=='M' and {} or {1,2}
+local slots=(effect=='S' or effect=='H') and {1,2} or {}
 local function suggest(req,revision,cards,item)
     local ok=req.reply{protocol=1,revision=revision or 1,action={kind='use',item=item or 1,cards=cards or slots}}
     note('reply',revision or 1,ok)
@@ -119,7 +119,13 @@ local function instrument(item,executor)
         assert(inside and speed.ready() and love.window.hasFocus())
         gate.sends=gate.sends+1
         snapshot('dispatch',inside,(plan.cancel or plan.pick or plan.node).ID)
-        return send(state,plan)
+        local receipt=send(state,plan)
+        if gate.usage then
+            G.GAME.consumeable_usage=gate.usage
+            gate.usage=nil
+            note('counter visible again',usage())
+        end
+        return receipt
     end
     function G.FUNCS.use_card(node,...)
         snapshot('native in',inside or 'window',node.ID,node.config.ref_table.ID,ids(G.hand.highlighted))
@@ -130,6 +136,13 @@ local function instrument(item,executor)
         snapshot('native out',G.CONTROLLER.locks.use)
         assert(item.area~=G.consumeables and usage()==1 and G.CONTROLLER.locks.use)
         gate.accepted=gate.accepted+1
+        if suite=='U' then
+            -- Withhold one observation only at the synchronous receipt check.
+            -- Preserve the native counter table and restore it before update.
+            gate.usage=G.GAME.consumeable_usage
+            G.GAME.consumeable_usage={}
+            note('counter unavailable')
+        end
         if gate.after then gate.after=nil; note('inject after'); step.stop() end
         return result
     end
@@ -288,12 +301,129 @@ local function guards(item,req)
     click(gate.original[5]); assert(gate.accepted==0 and usage()==0)
     snapshot('player'); shot('player')
 end
+local function acorn()
+    local start=Game.start_run
+    function Game:start_run(args)
+        start(self,args)
+        local r=G.GAME.round_resets
+        r.ante,r.blind_ante,r.blind_choices.Boss=8,8,'bl_final_acorn'
+        r.blind_tags.Small,r.blind_tags.Big='tag_investment','tag_double'
+    end
+    G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
+    wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
+    assert(speed.request(rate)); frames(15)
+    local joker=add_joker('j_joker',nil,true)
+    local item=add_joker(key,nil,true)
+    for _,name in ipairs({'Small','Big'}) do
+        frames(20)
+        input('click',G.blind_select_opts[name:lower()]:get_UIE_by_ID('tag_'..name).children[2])
+        wait('skip',function() return G.GAME.blind_on_deck~=name and G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
+    end
+    frames(30); input('click',G.blind_select_opts.boss:get_UIE_by_ID('select_blind_button'))
+    wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
+    frames(12)
+    assert(not item.highlighted and not joker.edition and joker.facing=='back' and joker.sprite_facing=='back')
+    guide.setSource(provider); wait('first',function() return requests[1] end)
+    local plain=requests[1].view
+    assert(plain.areas.jokers.cards[1].unknown and not plain.areas.consumeables.cards[1].use)
+    shot('plain')
+    joker.edition={foil=true,key='e_foil'}
+    local foil=refresh()
+    note('hidden pair',same(plain,foil.view),joker.facing,joker.sprite_facing,item.highlighted)
+    assert(same(plain,foil.view) and not suggest(foil) and not step.start())
+    shot('foil')
+    joker:flip()
+    wait('revealed',function() return joker.sprite_facing=='front' and joker.VT.w==joker.T.w and speed.ready() end)
+    local shown=refresh()
+    assert(shown.view.areas.jokers.cards[1].edition=='e_foil' and not shown.view.areas.consumeables.cards[1].use)
+    assert(not suggest(shown) and not item:can_use_consumeable())
+    joker.edition=nil; frames(4)
+    local allowed=refresh()
+    assert(allowed.view.areas.consumeables.cards[1].use and suggest(allowed))
+    instrument(item,guide.plan().executor)
+    click(item); gate.button=assert(guide.target()); shot('revealed')
+    local old=authorize(0)
+    joker.edition={foil=true,key='e_foil'}
+    frames(4)
+    assert(not item:can_use_consumeable() and not gate.button.config.button and not guide.target())
+    gate.hold=nil; stopped(allowed,old)
+    assert(gate.sends==0 and gate.accepted==0 and item.area==G.consumeables)
+    snapshot('native refused'); shot('refused')
+    joker.edition=nil; frames(4)
+    local fresh=refresh()
+    assert(suggest(fresh) and guide.target()==gate.button)
+    local job=authorize(0)
+    gate.release(old); gate.hold=nil
+    wait('accepted',function() return gate.accepted==1 end)
+    gate.release(job)
+    wait('settled',function() return speed.ready() and requests[#requests]~=fresh end)
+    assert(gate.sends==1 and usage()==1 and item.area~=G.consumeables and not step.pending)
+    if effect=='E' then assert(joker.edition.negative and G.hand.config.card_limit==7)
+    elseif effect=='X' then assert(joker.edition.polychrome) end
+    snapshot('after reveal',joker.edition and joker.edition.key,G.hand.config.card_limit)
+    click(G.hand.cards[1]); shot('player')
+end
+local function shop()
+    local start=Game.start_run
+    function Game:start_run(args)
+        start(self,args)
+        G.GAME.dollars=40
+        level_up_hand(nil,'High Card',true,99)
+        add_joker('c_hermit',nil,true)
+    end
+    G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
+    wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
+    assert(speed.request(4)); frames(12)
+    input('click',G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'))
+    wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
+    click(G.hand.cards[1]); input('click',G.buttons:get_UIE_by_ID('play_button'))
+    wait('cash',function() return G.STATE==G.STATES.ROUND_EVAL and speed.ready() end)
+    for _,box in ipairs(G.I.UIBOX) do
+        local button=box:get_UIE_by_ID('cash_out_button')
+        if button and button.config.button then input('click',button); break end
+    end
+    wait('shop',function() return G.STATE==G.STATES.SHOP and speed.ready() end)
+    assert(speed.request(rate)); frames(10)
+    local item,initial=G.consumeables.cards[1],G.GAME.dollars
+    guide.setSource(provider); wait('first',function() return requests[1] end)
+    local req=requests[1]
+    assert(initial>=20 and req.view.phase=='shop' and not req.view.areas.hand and suggest(req))
+    instrument(item,guide.plan().executor)
+    snapshot('initial'); shot('initial')
+    local old=authorize(1); gate.button=assert(guide.target()); shot('ready')
+    gate.window=old; input('key','F10'); stopped(req,old)
+    assert(item.highlighted and gate.button==guide.target() and G.GAME.dollars==initial)
+    local job=authorize(0)
+    gate.release(old); gate.hold=nil
+    wait('accepted',function() return gate.accepted==1 end)
+    gate.release(job); assert(not suggest(req,3))
+    wait('shop settled',function() return speed.ready() and G.STATE==G.STATES.SHOP end)
+    frames(12)
+    assert(gate.sends==2 and usage()==1 and G.GAME.dollars==initial+20 and #G.consumeables.cards==0)
+    if suite=='U' then
+        input('key','F9'); input('key','F10'); input('key','F9'); frames(12)
+        assert(#requests==1 and step.pending and guide.status=='结果待确认' and not guide.target())
+        assert(gate.starts==2 and gate.sends==2 and gate.accepted==1)
+        snapshot('no retry',guide.status); shot('unconfirmed')
+    else
+        assert(#requests==2 and not step.pending and requests[2].view.dollars==initial+20)
+        local history=requests[2].view.submissions
+        assert(#history==2 and history[1].kind=='play' and history[2].kind=='use' and history[2].key==key)
+        snapshot('settled'); shot('settled')
+    end
+    input('click',G.shop:get_UIE_by_ID('next_round_button'))
+    wait('next blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
+    assert(usage()==1 and gate.accepted==1 and gate.sends==2)
+    snapshot('player'); shot('player')
+end
 local function run()
     wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
     G.FPS_CAP=fps
     local width=suite=='R' and 640 or 960
     love.window.updateMode(width,width*9/16,{fullscreen=false,vsync=0}); love.resize(width,width*9/16)
     note('size',love.graphics.getDimensions())
+    if suite=='B' then return acorn() end
+    if suite=='N' or suite=='U' then return shop() end
     G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
     wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
     assert(speed.request(rate) and speed.current()==rate)
