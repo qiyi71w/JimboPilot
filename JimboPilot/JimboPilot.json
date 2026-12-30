@@ -1,0 +1,10 @@
+{
+  "id": "JimboPilot",
+  "name": "JimboPilot",
+  "prefix": "jpil",
+  "version": "0.1.0",
+  "author": ["JimboPilot"],
+  "description": "普通对局的手动助手。临时切换游戏速度，保留玩家设置。",
+  "main_file": "main.lua",
+  "dependencies": ["Steamodded (>=1.0.0~BETA-1503a)"]
+}

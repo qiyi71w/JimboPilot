@@ -1,0 +1,104 @@
+-- An explicit 1x is a choice even if the native setting happens to be 1x.
+-- All pending choices belong to the current run; there is no deferred event.
+local speed = {}
+local run
+local major, minor = love.getVersion()
+local supported = G.VERSION == '1.0.1o-FULL' and major == 11 and minor == 5
+    and tostring(SMODS.version) == '1.0.0~BETA-1503a'
+    and tostring(SMODS.Mods.Lovely.version) == '0.9.0'
+    and love.system.getOS() == 'Linux' and jit.arch == 'x64'
+
+local function playing()
+    return G.STAGE == G.STAGES.RUN and G.GAME and not G.GAME.challenge
+        and G.STATE ~= G.STATES.GAME_OVER and not G.GAME.win_notified
+end
+
+function speed.visible()
+    return playing() and not (G.SETTINGS.paused or G.OVERLAY_MENU or G.OVERLAY_TUTORIAL or G.screenwipe)
+end
+
+function speed.current()
+    return speed.override or G.SETTINGS.GAMESPEED
+end
+
+local function button(box, id, callback)
+    if not box or box.REMOVED or not box.states.visible then return false end
+    local node = box:get_UIE_by_ID(id)
+    return node and node.states.visible and node.config.button == callback
+end
+
+local function ready()
+    local c = G.CONTROLLER
+    if not speed.visible() or not G.STATE_COMPLETE or c.locked or c.lock_input
+        or c.locks.frame_set or c.locks.frame or c.dragging.target or (G.GAME.STOP_USE or 0) > 0 then return false end
+    for _, queue in pairs(G.E_MANAGER.queues) do
+        for _, event in ipairs(queue) do
+            -- Only the perpetual background spin survives a settled decision in this build.
+            if event.blocking then return false end
+            local src = debug.getinfo(event.func, 'S')
+            if src.linedefined ~= 2360 or not src.short_src:match('game.lua$') then return false end
+        end
+    end
+    local state, states = G.STATE, G.STATES
+    if state == states.BLIND_SELECT then
+        local name = G.GAME.blind_on_deck
+        return name and G.blind_select and G.blind_select_opts and
+            button(G.blind_select_opts[name:lower()], 'select_blind_button', 'select_blind')
+    elseif state == states.SELECTING_HAND then
+        -- Play/discard are normally disabled until a card is selected. Selection itself is legal.
+        return G.buttons and G.buttons.states.visible and G.hand and #G.hand.cards > 0
+    elseif state == states.ROUND_EVAL and G.round_eval then
+        -- Cash out lives in its own UIBox, not under G.round_eval.
+        for _, box in ipairs(G.I.UIBOX) do
+            if button(box, 'cash_out_button', 'cash_out') then return true end
+        end
+    elseif state == states.SHOP then
+        return button(G.shop, 'next_round_button', 'toggle_shop')
+    elseif G.booster_pack and G.booster_pack.states.visible and G.pack_cards and G.pack_cards.cards then
+        return #G.pack_cards.cards > 0 and G.GAME.pack_choices > 0
+    end
+    return false
+end
+
+local function apply(value)
+    speed.pending = nil
+    if value == 'native' then value = nil end
+    speed.override = value
+    G.JIMBOPILOT_SPEED = value
+end
+
+function speed.update()
+    local current = G.STAGE == G.STAGES.RUN and G.GAME or nil
+    if run ~= current then
+        run = current
+        apply(nil)
+    elseif current and not playing() then
+        -- win_notified precedes the actual victory overlay. Keep the clock
+        -- through the remaining scoring events and release at the paused result.
+        speed.pending = nil
+        if G.OVERLAY_MENU and G.SETTINGS.paused and not G.CONTROLLER.locked and not G.CONTROLLER.lock_input
+            and (G.STATE == G.STATES.GAME_OVER or G.STATE == G.STATES.ROUND_EVAL) then apply(nil) end
+    elseif speed.pending and ready() then
+        apply(speed.pending)
+    end
+end
+
+function speed.request(value)
+    if value ~= 'native' and value ~= 1 and value ~= 4 then return false end
+    if not supported or not playing() or run ~= G.GAME then return false end
+    if value == (speed.override or 'native') then
+        speed.pending = nil
+    elseif ready() then
+        apply(value)
+    else
+        speed.pending = value
+    end
+    return true
+end
+
+function speed.restore()
+    return speed.request('native')
+end
+
+speed.supported = supported
+return speed
