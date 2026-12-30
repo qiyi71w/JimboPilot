@@ -182,8 +182,9 @@ run D-{Full,Move}_sell1-24 D-{Orange,Gold,Unclear}_buy1-24
 
 [开包和选择](features/packs.md)分属不同请求。每个下标都从本次请求的 1 开始：
 
-- 商店：`{kind='open',slot=1}` 对应 `areas.shop_booster.cards[1]`。检查公开的 `cost`、`canOpen` 和 `blocked`。扣款、购买次数增加和新包区出现后，按实际揭示的内容请求一次。
+- 商店：`{kind='open',slot=1}` 对应 `areas.shop_booster.cards[1]`。检查公开的 `cost`、`canOpen` 和 `blocked`。`size`、`choices` 是卡包提示中的候选张数和可选次数，包含当前修正，次数不超过张数。未开包时没有候选牌面。扣款、购买次数增加和新包区出现后，按实际揭示的内容请求一次。
 - 包内：`choices` 是当前剩余次数。`{kind='pick',slot=1}` 指向 `areas.pack_cards.cards[1]`，`canPick` 表示有合法选择。带 `use` 的牌当场使用，沿用消耗牌的目标规则。例如 `{kind='pick',slot=1,cards={2,3}}` 选择该牌并作用于手牌 2 和 3。原物入库或使用后，等待剩余次数减少或退出包区。
+- 包内已揭示的牌和持有物沿用商店的 `eternal`、`perishable`、`perishTally`、`rental`、`rentalRate`。`remove='otherJokers'` 不移除永恒小丑牌。公开条件改变后，旧建议与授权失效。
 - `{kind='pass'}` 跳过本包剩余选择。退包须看到原控件移除、阶段恢复。重新进店后，下一次操作只认新请求中的目标。
 
 `packs` 按观察到的结算顺序记录 `open`、`pick` 和 `pass`，包括底注、回合和适用的牌面、费用、选择前次数及作用目标。包内使用只记一次 `pick`。库存消耗仍记在 `submissions`，普通商店交易仍记在 `transactions`。背面手牌只记录可见信息。
@@ -191,6 +192,7 @@ run D-{Full,Move}_sell1-24 D-{Orange,Gold,Unclear}_buy1-24
 ```bash
 run K-{Manual,Normal,Window}_{pick,pass,sun,remove}1-24
 run K-Normal_{double,standard}1-24 K-Guard_{pick,sun}1-24 K-History_sun1-24
+run K-Gold_{terms,ankh,hex}1-24
 run K-Unclear_{open,pick,pass,sun}1-24
 for sample in 1-24 4-24 4-12; do
     run K-Race_pick"$sample" K-Race_pass"$sample" K-Race_remove"$sample" K-Race_remove"$sample"
@@ -199,4 +201,5 @@ done
 
 - `K` 使用隔离档案，在首店测试。夹具提高初始资金和高牌等级；`sun`、`remove` 指定秘术包内第一张为太阳或倒吊人。`pick` 选小丑牌，`standard` 选游戏牌，`double` 将两张牌的包设为可选两次，剩一张时仍需新授权。`pass` 先选中牌以保留旧按钮引用，再跳过。
 - `Manual` 由窗口点牌和按钮；`Normal` 用 F9 并重复触发；`Window` 先在到期任务前点另一张牌接管，再重新授权，在原生接受后按 F10。`Race` 分别在首步、确认前按 F10 并同帧释放旧任务，另在最后复核后和原生接受后同步停止。每次重新授权前重新设置采样倍率。检查 `timing` 的实际派发速度和帧率、原生接受与自然后效的先后，以及下一次玩家输入。
-- `Guard` 核对未开包与背面目标的成对请求、费用与选择数变化、按钮重建、对象离区重入、两包同面牌及旧任务。`History` 先重掷再用库存隐者，检查三类历史及请求副本。`Unclear` 只在同步回执检查时遮住一项原生证据，同帧恢复；自然结算后 F9、F10 和旧任务仍不能补交。
+- `Guard` 核对未开包与背面目标的成对请求、费用和选择数变化、候选张数和次数上限、按钮重建、对象离区重入、两包同面牌及旧任务。`History` 先重掷再用库存隐者，检查三类历史及请求副本。`Unclear` 只在同步回执检查时遮住一项原生证据，同帧恢复；自然结算后 F9、F10 和旧任务仍不能补交。
+- 金注 `Gold_terms` 核对待选、确认时的租金与易腐轮数，分别改变租金和轮数，旧授权不得提交。`Gold_ankh` 和 `Gold_hex` 改变背面及正面小丑牌的永恒状态，核对请求、撤权和重新授权后的实际保留、移除、复制或版本变化。

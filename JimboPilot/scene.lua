@@ -218,7 +218,7 @@ function scene.current(point,action)
         or point.discards ~= round.discards_left or point.expired or point.submitted then return false end
     if point.phase == 'blind' and point.boss ~= game.round_resets.blind_choices.Boss then return false end
     if point.shop and not scene.shop.current(point) then return false end
-    if point.pack and not scene.pack.current(point) then return false end
+    if (point.shop or point.pack) and not scene.pack.current(point) then return false end
     for name,list in pairs(point.areas) do
         local area = G[name]
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end

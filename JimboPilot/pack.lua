@@ -28,12 +28,24 @@ local function restriction(point,card)
     elseif a.set~='Enhanced' and a.set~='Default' then return '不能选取' end
 end
 
+-- Match the public booster tooltip without creating or inspecting its contents.
+local function quote(card)
+    local a,mods=card.ability,G.GAME.modifiers
+    local size=math.max(1,a.extra+(mods.booster_size_mod or 0))
+    return size,math.min(size,a.choose+(mods.booster_choice_mod or 0))
+end
+
+local function hasStickers(name)
+    return name=='pack_cards' or name=='jokers' or name=='consumeables'
+end
+
 function pack.capture(point)
     if point.shop then
         for _,card in ipairs(point.areas.shop_booster) do
             local face=point.offers[card]
             if not face.unknown then
                 face.control=card.children.buy_button
+                face.size,face.choices=quote(card)
                 face.canOpen=card.ability.set=='Booster' and shop.affordable(face.cost)
                 if not face.canOpen then face.reason='余额不足' end
             end
@@ -46,8 +58,8 @@ function pack.capture(point)
         list.limit,list.highlightLimit=list.area.config.card_limit,list.area.config.highlighted_limit
         for _,card in ipairs(list) do
             local face=cardView(card)
+            if hasStickers(name) and not face.unknown then shop.stickers(face,card) end
             if name=='pack_cards' and not face.unknown then
-                shop.stickers(face,card)
                 local reason,min,max=restriction(point,card)
                 face.reason,face.rule=reason,min and effect.describe(card,min,max)
                 face.slots,face.extra=card.ability.card_limit,card.ability.extra_slots_used
@@ -59,6 +71,17 @@ function pack.capture(point)
 end
 
 function pack.current(point)
+    if point.shop then
+        for _,card in ipairs(point.areas.shop_booster) do
+            local face=point.offers[card]
+            if not face.unknown then
+                if not revealed(card) then return false end
+                local size,choices=quote(card)
+                if face.size~=size or face.choices~=choices then return false end
+            end
+        end
+        return true
+    end
     if point.pack~=G.booster_pack or point.pack.REMOVED or point.choices~=G.GAME.pack_choices
         or point.skip~=shop.locate(point.pack.UIRoot,pass,true) then return false end
     for name,list in pairs(point.areas) do
@@ -72,13 +95,12 @@ function pack.current(point)
                 if face.key~=card.config.center.key or face.seal~=card.seal or face.debuff~=not not card.debuff
                     or face.edition~=(card.edition and card.edition.key) then return false end
                 if face.key~='m_stone' and card.base and (face.rank~=card.base.value or face.suit~=card.base.suit) then return false end
+                if hasStickers(name) and not shop.sameStickers(face,card) then return false end
                 if name=='pack_cards' then
                     local reason,min,max=restriction(point,card)
                     local rule,a=face.rule,card.ability
                     if reason~=face.reason or min~=(rule and rule.min) or max~=(rule and rule.max)
-                        or face.slots~=a.card_limit or face.extra~=a.extra_slots_used or face.eternal~=a.eternal
-                        or face.rental~=a.rental or face.rental and face.rentalRate~=G.GAME.rental_rate
-                        or face.perishable~=a.perishable or face.perishable and face.perishTally~=a.perish_tally then return false end
+                        or face.slots~=a.card_limit or face.extra~=a.extra_slots_used then return false end
                     if rule and (face.key=='c_fool' and rule.creates~=G.GAME.last_tarot_planet
                         or face.key=='c_ectoplasm' and rule.handLoss~=(G.GAME.ecto_minus or 1)) then return false end
                 end
@@ -101,6 +123,7 @@ function pack.view(point,view)
         local face,item=point.offers[card],view.areas[name].cards[i]
         if not face.unknown then
             if point.shop then
+                item.size,item.choices=face.size,face.choices
                 item.canOpen=face.canOpen and not not face.control
                 any=any or item.canOpen
             else
@@ -113,6 +136,13 @@ function pack.view(point,view)
     end
     if any then view.actions[#view.actions+1]=point.shop and 'open' or 'pick' end
     if point.pack then
+        for area,list in pairs(point.areas) do
+            if area=='jokers' or area=='consumeables' then
+                for i,card in ipairs(list) do
+                    if point.members[card] then shop.stickers(view.areas[area].cards[i],card) end
+                end
+            end
+        end
         view.choices=point.choices
         if point.skipShown and point.skip.config.button=='skip_booster' then view.actions[#view.actions+1]='pass' end
     end
@@ -145,7 +175,8 @@ function pack.bind(point,a)
         plan.targets,plan.wanted,plan.marks=targets,wanted,{}
         if face.rule.copyRight then plan.right=targets[a.cards[1]>a.cards[2] and 1 or 2] end
         plan.warning=effect.warning(face.rule,#targets)
-    elseif a.cards~=nil then return end
+    elseif a.cards~=nil then return
+    elseif not buying then plan.warning=shop.terms(face) end
     plan.gate=buying and open or face.rule and use or selectCard
     return plan
 end
