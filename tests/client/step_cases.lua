@@ -105,6 +105,15 @@ function cases.Cuts(gate,authorize,refresh,req,input,click,wait,frames,shot,note
     input('key','F10'); stopped(gate,old,reply,req)
     assert(#G.hand.highlighted==1 and a.highlighted)
     click(a)
+    for _,selected in ipairs({false,true}) do
+        if selected then click(w) end
+        old=authorize(0)
+        note('right takeover',selected and 'room with selection' or 'card without selection')
+        if selected then input('right',550,248) else input('right',a) end
+        stopped(gate,old,reply,req)
+        assert(#G.hand.highlighted==0 and gate.sent==0)
+    end
+    click(w)
 end
 
 function cases.Gestures(gate,authorize,refresh,req,input,click,wait,frames,shot,note,reply)
@@ -205,6 +214,11 @@ function cases.Pause(gate,authorize,refresh,req,input,click,wait,frames,shot,not
     gate.hold=1; input('key','Escape')
     wait('resume',function() return gate.sent==1 and gate.blocked~=old and speed.ready() end)
     assert(#G.hand.highlighted==0)
+    local selectedSpeed=assert(speed.override)
+    input('right',550,248)
+    note('empty right',G.CONTROLLER.hovering.target==G.ROOM,step.status,speed.current())
+    assert(G.CONTROLLER.hovering.target==G.ROOM and step.status=='单步执行')
+    assert(speed.override==selectedSpeed and not speed.pending)
     local losses=gate.losses
     gate.onLoss=function() gate.hold=2 end
     input('focus')

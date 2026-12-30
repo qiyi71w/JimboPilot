@@ -113,8 +113,11 @@ function love.mousepressed(x,y,b,...)
     input = true
     local c = G.CONTROLLER
     if not G.SETTINGS.paused then
-        if b == 2 then takeover()
-        elseif b == 1 and (c.locked or c.locks.frame) then pressTarget(c.hovering.target or c.focused.target) end
+        -- Native right-click clears a selection even over the empty table.
+        if b == 2 and G.hand and G.hand.highlighted[1] then takeover()
+        elseif b == 2 or (b == 1 and (c.locked or c.locks.frame)) then
+            pressTarget(c.hovering.target or c.focused.target)
+        end
     end
     return down(x,y,b,...)
 end
