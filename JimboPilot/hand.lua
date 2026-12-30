@@ -1,5 +1,6 @@
 local cardView, revealed = ...
 local hand = {}
+local executor = {}
 local kinds = {
     play={label='出牌',id='play_button',button='play_cards_from_highlighted'},
     discard={label='弃牌',id='discard_button',button='discard_cards_from_highlighted'}
@@ -15,6 +16,7 @@ end
 
 function hand.capture(point)
     point.play, point.discard = limits()
+    point.discardCost = G.GAME.modifiers.discard_cost
     point.score, point.required = G.GAME.chips, G.GAME.blind.chips
     local blind = G.GAME.blind
     point.rule, point.disabled = blind.config.blind.key, not not blind.disabled
@@ -27,6 +29,7 @@ end
 function hand.current(point, area)
     local play, discard = limits()
     if play ~= point.play or discard ~= point.discard then return false end
+    if point.discardCost ~= G.GAME.modifiers.discard_cost then return false end
     if point.score ~= G.GAME.chips or point.required ~= G.GAME.blind.chips then return false end
     local blind = G.GAME.blind
     if point.rule ~= blind.config.blind.key or point.disabled ~= not not blind.disabled then return false end
@@ -64,7 +67,7 @@ function hand.bind(point, suggestion)
         targets[i], wanted[card] = card, true
     end
     for card,face in pairs(point.faces) do if face.forced and not wanted[card] then return end end
-    return {kind=kind,label=kinds[kind].label,targets=targets,wanted=wanted,marks={}}
+    return {kind=kind,label=kinds[kind].label,targets=targets,wanted=wanted,marks={},executor=executor}
 end
 
 -- Search the current tree even through hidden parents. Visibility can return;
@@ -117,7 +120,9 @@ function hand.refresh(action, ready)
     action.selected, action.extra = selected, extra
     local nextCard = action.cancel or action.pick
     if nextCard then
-        if action.confirm then
+        -- Bind the real control while correcting, even when its callback
+        -- is temporarily disabled. Only a complete selection can expose it.
+        if action.confirm or ready then
             local reason = confirm(action,false)
             if reason then action.ready = false; return reason end
         end
@@ -131,4 +136,54 @@ function hand.refresh(action, ready)
     return confirm(action,ready)
 end
 
+-- A manual plan follows permutations; a grant does not. Change the expected
+-- selection by just the one click we issue, never by accepting a new snapshot.
+function executor.begin()
+    local state = {selected={}, order={}, inventory={}}
+    for _,area in ipairs({G.jokers,G.consumeables}) do
+        for _,card in ipairs(area.cards) do state.inventory[card] = not not card.highlighted end
+    end
+    for i,card in ipairs(G.hand.cards) do
+        state.order[i], state.selected[card] = card, not not card.highlighted
+    end
+    return state
+end
+
+function executor.matches(state)
+    for card,selected in pairs(state.inventory) do
+        if selected ~= not not card.highlighted then return false end
+    end
+    local count = 0
+    for i,card in ipairs(state.order) do
+        if G.hand.cards[i] ~= card or state.selected[card] ~= not not card.highlighted then return false end
+        if card.highlighted then count = count+1 end
+    end
+    if count ~= #G.hand.highlighted then return false end
+    for i,card in ipairs(G.hand.highlighted) do
+        if not state.selected[card] then return false end
+        for j=1,i-1 do if G.hand.highlighted[j] == card then return false end end
+    end
+    return true
+end
+
+function executor.send(state, action)
+    local card = action.cancel or action.pick
+    if card then
+        state.selected[card] = not state.selected[card]
+        card:click()
+        return
+    end
+    local play = action.kind == 'play'
+    local score = G.GAME.round_scores[play and 'cards_played' or 'cards_discarded']
+    local round = G.GAME.current_round
+    local counter = play and 'hands_played' or 'discards_used'
+    local count, used = score.amt+#action.targets, round[counter]+1
+    G.FUNCS[kinds[action.kind].button](action.node)
+    local accepted = score.amt == count
+    -- The callback writes the card count synchronously, but a hand isn't
+    -- counted as played until scoring. A callback return is not a receipt.
+    return function()
+        return accepted and round[counter] == used
+    end
+end
 return hand

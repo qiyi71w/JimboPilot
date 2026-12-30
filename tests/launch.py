@@ -23,6 +23,29 @@ def window_input(home, event, number, env):
         x = {'1': 547, '4': 580, 'native': 613}[str(event['choice'])]
         y = 137
     prefix = home / 'evidence' / f'window{number}'
+    if event.get('step'):
+        action = event['action']
+        args = ['windowfocus', window]
+        if action == 'focus':
+            root = sp.check_output(['xwininfo', '-root'], env=dict(env, LC_ALL='C'), text=True)
+            screen = root.split('Window id: ')[1].split()[0]
+            args += ['windowfocus', screen, 'sleep', '.8', 'windowfocus', window]
+        elif action == 'key':
+            args += ['keydown', event['choice'], 'sleep', str(event['hold']), 'keyup', event['choice']]
+        else:
+            args += ['mousemove', '--window', window, str(x), str(y), 'sleep', '.3']
+            button = '3' if action == 'right' else '1'
+            if action != 'hover':
+                args += ['mousedown', button]
+                if action == 'drag':
+                    args += ['sleep', '.35', 'mousemove', '--window', window,
+                             str(round(event['toX'])), str(round(event['toY'])), 'sleep', '.4']
+                elif action != 'tap':
+                    args += ['sleep', '.18']
+                args += ['mouseup', button]
+        sp.run(['xdotool', *args], check=True, env=env)
+        (home / 'evidence' / f'done{number}').touch()
+        return
     # The one-card draw is shorter than a full-window PNG encode on some hosts.
     quick = event.get('action') == 'quick'
     if not quick and event['choice'] != '4x':
@@ -82,7 +105,7 @@ def launch(args, case):
     anchor = 'SMODS.booted = true'
     if source.count(anchor) != 1:
         raise ValueError('Unexpected Steamodded boot sequence')
-    driver = 'blind' if route == 'B' else 'main'
+    driver = {'B': 'blind', 'S': 'step'}.get(route, 'main')
     loader.write_text(source.replace(anchor, anchor + f"\n    dofile(os.getenv('HOME')..'/probe/{driver}.lua')"))
     if route == 'U' or (route == 'B' and mode == 'U'):
         shutil.copytree(ROOT / 'tests/extra', mods / 'ExtraHand')
