@@ -48,7 +48,10 @@ local function blindbox()
     return n and G.blind_select_opts and G.blind_select_opts[n:lower()]
 end
 local function gate(k,c)
-    local e={config={ref_table=c}}; F[k](e); return e.config.button and e
+    local e={config={ref_table=c}}
+    if k=='can_buy_and_use' then e.UIBox={states={}} end
+    F[k](e)
+    return e.config.button and e
 end
 local function cash()
     if G.round_eval then for _,box in ipairs(G.I.UIBOX) do
@@ -67,21 +70,56 @@ local function available()
         local tag=b:get_UIE_by_ID('tag_'..G.GAME.blind_on_deck)
         add('skip',tag and tag.children[2].config.button)
     end
+    if G.OVERLAY_MENU then return '' end
+    -- Area snapshots bind every slot to its actual card identity. Keep choice
+    -- availability separate from the button enabled for the current selection.
+    local h=G.hand
     if G.STATE==G.STATES.SELECTING_HAND then
         add('play',G.GAME.current_round.hands_left>0 and not G.GAME.blind.block_play)
         add('discard',G.GAME.current_round.discards_left>0)
+        if G.buttons and G.buttons.states.visible then
+            add('submit_play',G.buttons:get_UIE_by_ID('play_button').config.button)
+            add('submit_discard',G.buttons:get_UIE_by_ID('discard_button').config.button)
+        end
     end
-    add('cash',cash()); add('reroll',G.STATE==G.STATES.SHOP and gate('can_reroll'))
+    if h and h.cards then
+        for i,c in ipairs(h.cards) do
+            add('move_hand'..i,#h.cards>1 and c.states.drag.can)
+            add('unmark'..i,c.highlighted and not c.ability.forced_selection)
+            add('mark'..i,not c.highlighted and h:can_highlight(c) and #h.highlighted<h.config.highlighted_limit)
+        end
+    end
+    for i,c in ipairs(G.jokers.cards) do
+        add('move_joker'..i,#G.jokers.cards>1 and c.states.drag.can)
+        add('sell'..i,gate('can_sell_card',c))
+    end
+    for i,c in ipairs(G.consumeables.cards) do
+        add('sell_item'..i,gate('can_sell_card',c))
+        add('use_item'..i,gate('can_use_consumeable',c))
+    end
+    add('cash',cash())
     if G.STATE==G.STATES.SHOP then
-        add('leave',G.shop)
-        for i,c in ipairs(G.shop_jokers.cards) do add('buy'..i,gate('can_buy',c)) end
+        add('reroll',gate('can_reroll'))
+        add('leave',G.shop:get_UIE_by_ID('next_round_button').config.button)
+        for i,c in ipairs(G.shop_jokers.cards) do
+            -- check_for_buy_space itself queues an alert on failure. Read its
+            -- capacity condition without adding presentation events to the run.
+            local area=c.ability.set=='Joker' and G.jokers or c.ability.consumeable and G.consumeables
+            local space=not area or #area.cards+1+c.ability.extra_slots_used<=area.config.card_limit+c.ability.card_limit
+            add('buy'..i,space and gate('can_buy',c))
+            if c.ability.consumeable then add('buy_use'..i,gate('can_buy_and_use',c)) end
+        end
+        for i,c in ipairs(G.shop_vouchers.cards) do
+            local e=gate('can_redeem',c)
+            note('voucher',index,i,c.config.center.key,c.cost,G.GAME.dollars,e and e.config.button)
+            add('redeem'..i,e)
+        end
         for i,c in ipairs(G.shop_booster.cards) do add('open'..i,gate('can_open',c)) end
-        for i,c in ipairs(G.jokers.cards) do add('sell'..i,gate('can_sell_card',c)) end
     end
     if G.pack_cards and G.pack_cards.cards then
         add('skip_pack',gate('can_skip_booster'))
         for i,c in ipairs(G.pack_cards.cards) do
-            if c.ability.set=='Joker' then add('pick'..i,gate('can_select_card',c)) end
+            add('pick'..i,gate(c.ability.consumeable and 'can_use_consumeable' or 'can_select_card',c))
         end
     end
     return table.concat(a,',')
@@ -296,7 +334,22 @@ local function step(dt)
         ready=now()
         if not startedRun then obs.start(); startedRun=true end
         note('ready',index,last or 'init',state(),ready-issued,frame-frames,G.SETTINGS.GAMESPEED,speed and speed.current() or native,peak,G.GAME.chips,G.GAME.dollars)
-        obs.snapshot(index,last or 'init',available())
+        if mode=='V' and index==8 then
+            -- Single-variable comparator control: deny just the voucher on
+            -- the private gate query, without changing inventory or balance.
+            local voucher=assert(G.shop_vouchers.cards[1])
+            assert(voucher.config.center.key=='v_blank' and gate('can_redeem',voucher))
+            local redeem=F.can_redeem
+            F.can_redeem=function(e)
+                redeem(e)
+                if e.config.ref_table==voucher then e.config.button=nil end
+            end
+            local targets=available()
+            F.can_redeem=redeem
+            obs.snapshot(index,last,targets)
+        else
+            obs.snapshot(index,last or 'init',available())
+        end
         if (mode=='X' or mode=='Q') and index>0 then
             local wanted=mode=='Q' and (index<7 and 4 or 2) or ({1,4,2,2,2,2,2,2})[index]
             assert(speed.current()==wanted and not speed.pending and G.SETTINGS.GAMESPEED==2)

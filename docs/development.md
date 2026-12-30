@@ -34,6 +34,7 @@ run --seed JPALT24 T-1-24 T-4-24
 run W-W-24 M-Q-24 X-R-24 X-R-24 X-X-24
 run U-U-24
 run M-E-24
+run M-V-24
 run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" X-X-24
 ```
 
@@ -42,4 +43,5 @@ run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" X-X-24
 - W：普通新局，窗口选择盲注、选牌、弃牌、补牌中改速、恢复。检查 `evidence/window*.png` 和隔离档案内的 `pending.png`。
 - Q：原值 2×，以 4× 进入回合结算，登记恢复，等收款可用后交还。与 M 原生轨迹比较。
 - E：胜利已确定但结果浮层尚未打开时，用游戏的 Escape 回调打开和退出普通菜单。检查 `timing` 中暂停、恢复仍为 4×，实际胜利后才恢复原速。
+- V：比较器负对照。第 8 步仅在查询可用目标期间禁用第一张兑换券，余额、价格和库存保持不变。对比同版 M 原生轨迹应退出 1，首差是 `boundary|8|cash` 少了 `redeem1`。其他可用性按区域和槽位与对应 `area`、`card` 身份记录一起核对；出牌、弃牌可选择与当前能否提交分开记录。
 - X：原值 2×，窗口切档与恢复；在补牌和计分中登记、取消，检查非法请求。重开后再带着覆盖保存并退出。`X_RUN` 选择该次隔离运行名。重启复查原值；重开全轨迹和设置恢复分别判断。
