@@ -12,7 +12,7 @@
 
 `blindProgress` 对应“比赛信息”中当前底注的公开盲注状态，继续游戏后也能读取。`historyScope='observed'` 表示 `history` 只列本次进入后实际观察到的阶段、盲注、底注与回合。缺少的历史是未知的。例如，继续游戏时小盲注正在进行，能读取 `Small='Current'`，但不能把之前选择盲注的过程写成本次观察记录。
 
-每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与模型输入版本独立；`revision` 为从 1 开始递增的正整数。`action` 省略表示暂无建议。其他阶段会发送可见局面；以下动作可以显示指引：
+每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与模型输入版本独立；`revision` 为从 1 开始递增的正整数。`action` 省略表示暂无建议。可回复的动作以本次 `actions` 为准。除下方两个示例外，另见[跳盲与收款](#选盲跳盲与回合收款)、[重排](#手牌和小丑牌重排)、[商店交易](#商店单步验证)、[库存消耗牌](#库存消耗牌)和[卡包](#卡包)。
 
 - 选盲：`{kind='select' 或 'skip', blind='Small'、'Big' 或 'Boss'}`，必须匹配局面中的 `blind` 和 `actions`。
 - 手牌：例如 `{kind='discard', cards={2,4}}`。`play`、`discard` 必须出现在 `actions` 中。`cards` 是本次请求 `areas.hand.cards` 中从 1 起算的下标，至少一个，不能重复，张数上限分别见 `playLimit`、`discardLimit`。`forced` 表示必须保留的选择。
