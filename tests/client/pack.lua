@@ -308,6 +308,10 @@ local function perform(order,card)
     end
     if suite=='Race' then races(req,order,plan)
     elseif suite=='Manual' then
+        local unit=love.graphics.getWidth()/1280
+        input('F1'); input(1141*unit,513*unit); input('F3')
+        assert(not guide.visible and guide.plan()==plan)
+        shot(label..'-unmarked')
         if card then click(card) end
         if order.cards then
             assert(not guide.target()); click(G.hand.cards[3]); click(plan.targets[1]); assert(not guide.target())
@@ -315,9 +319,10 @@ local function perform(order,card)
         end
         wait('manual ready',function() return guide.target() end)
         assert(gate.starts==0 and gate.sends==0)
-        shot(label..'-ready'); input('F1'); shot(label..'-full')
-        local unit=love.graphics.getWidth()/1280
-        input(1141*unit,513*unit); shot(label..'-details')
+        local button=guide.target()
+        shot(label..'-unmarked-ready'); input('F3')
+        assert(guide.visible and guide.plan()==plan and guide.target()==button)
+        shot(label..'-details'); input('F1'); shot(label..'-ready'); input('F1'); shot(label..'-full')
         input('F2'); input('F2'); shot(label..'-hidden'); input('F2')
         -- Use is partly behind the card. Aim at its visible caption.
         if plan.targets then

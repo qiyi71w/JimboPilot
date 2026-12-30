@@ -54,8 +54,8 @@ local function mark(node,scale,color,neighbor,anchor,move,cover)
     g.push()
     if anchor=='right' then g.translate(x+w/2+13*scale,y); g.rotate(math.pi/2)
     elseif move then
-        local above = y-h/2-13*scale
-        g.translate(x,above<11*scale and y+h/2+13*scale or above)
+        -- A raised Joker's tooltip starts immediately below the card.
+        g.translate(x,math.max(11*scale,y-h/2-13*scale))
     else g.translate(x,y+(anchor=='bottom' and 1 or -1)*(h/2+13*scale)) end
     g.scale(scale)
     if move and color==gold then

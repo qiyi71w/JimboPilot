@@ -185,7 +185,7 @@ end
 local function enter()
     wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
     G.FPS_CAP=fps
-    local w=suite=='Credit' and 640 or 960
+    local w=(suite=='Credit' or suite=='Gold' and fps==12) and 640 or 960
     love.window.updateMode(w,w*9/16,{fullscreen=false,vsync=0}); love.resize(w,w*9/16)
     note('size',love.graphics.getDimensions())
     local start=Game.start_run
@@ -271,6 +271,12 @@ local function transaction(action,scenario)
         if suite=='Gold' or suite=='Orange' then
             gate.blocked=false
             wait('confirmation',function() return gate.blocked and guide.target() end)
+            if suite=='Gold' then
+                local s=love.graphics.getWidth()/960
+                shot('moved-price')
+                assert(guide.plan()==plan and plan.card==card and step.status=='单步执行' and g.dollars==cash)
+                input(480*s,330*s); shot('reset-price'); input('F1')
+            end
             shot('confirm-price'); input('F2'); shot('hidden-confirm'); input('F2')
             gate.hold=nil
         elseif scenario=='Mouse' then
@@ -586,7 +592,13 @@ local function terms()
     assert(reply(req,order)); instrument(guide.plan().executor); gate.instrumented=true; shot('terms')
     input('F2'); shot('hidden-price'); input('F2')
     gate.hold='first'; input('F9'); wait('armed',function() return gate.blocked end)
-    shot('running-price'); input('F1'); shot('expanded-price'); input('F1')
+    shot('running-price'); input('F1'); shot('expanded-price')
+    if gold then
+        local u=love.graphics.getWidth()/1280
+        input(1191*u,514*u); input(1115*u,381*u); input(1115*u,445*u)
+        shot('running-no-record'); input(1115*u,445*u); shot('running-record')
+    end
+    input('F1')
     held.ability.perish_tally=2
     assert(not reply(req,order,2) and step.status=='已停止'); gate.release(gate.ticket)
     if gold then
@@ -601,6 +613,18 @@ local function terms()
     assert(same(req.view,refresh().view) and gate.calls==0 and gate.sends==0)
     note('hidden terms equal'); click(offer)
     gate.hold=nil
+    if gold then
+        -- Place the 150% panel over the rental strip before authorizing.
+        local s=love.graphics.getWidth()/960
+        input('F1')
+        for z=10,14 do
+            local u=.075*z
+            input((952.5-82*u)*s,(math.min(532.5-328*u,159)+265*u)*s)
+        end
+        clicks=clicks+1
+        windowInput(clicks,{choice='drag',step=true,action='drag',x=759*s,y=180*s,toX=323*s,toY=53*s,hold=.12})
+        frames(6); shot('moved')
+    end
     refresh(); transaction('buy','First')
 end
 

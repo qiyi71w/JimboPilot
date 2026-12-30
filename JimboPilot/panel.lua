@@ -172,11 +172,11 @@ local function decision(plan,label)
     end
 end
 
-local function notice()
+local function notice(compact)
     if step.status=='单步执行' then
         return love.window.hasFocus() and '单步执行  F10 停止' or '单步暂停  F10 停止'
     elseif step.status=='已停止' and guide.status~='已停止' then return '已停止，手动操作'
-    elseif step.pending then return '等待游戏确认，请勿重复提交' end
+    elseif step.pending then return compact and '待确认，勿重复提交' or '等待游戏确认，请勿重复提交' end
 end
 
 local function summary(plan,label)
@@ -190,11 +190,17 @@ local function summary(plan,label)
         text(('%02d:%02d'):format(math.floor(seconds/60),seconds%60),142,52,58,17)
     end
     decision(plan,label)
-    local message=notice()
-    if message then text(message,12,118,188,16,gold)
-    elseif guide.saveFailed or layout.failed then text('设置未保存',12,118,188,16,gold)
-    elseif plan and plan.shop and plan.terms then text(plan.terms,12,118,188,16,gold)
-    elseif shown(view,4) then text('战绩   暂不可用',12,118,188,16,grey) end
+    local record=shown(view,4)
+    local message=notice(record)
+    if not message then
+        if guide.saveFailed or layout.failed then message='设置未保存'
+        elseif plan and plan.shop then message=plan.terms end
+    end
+    if message then text(message,12,118,record and 106 or 188,16,gold) end
+    if record then
+        if message then text('战绩 暂不可用',123,118,77,16,grey)
+        else text('战绩   暂不可用',12,118,188,16,grey) end
+    end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
     elseif shown(view,3) and (plan or label) and guide.elapsed then
@@ -253,13 +259,30 @@ local function rows(d)
     return lines
 end
 local pages=setmetatable({},{__mode='k'})
+local function selectionHint(plan)
+    if not plan.ready then return '等待就绪' end
+    local card=plan.cancel or plan.pick
+    if not card then return end
+    if guide.visible then
+        if plan.cancel then return plan.pack and '先取消误选' or '取消红叉标出的牌' end
+        return '选择金框标出的牌'
+    end
+    local action=plan.cancel and '取消选择' or '选择'
+    local unit=card.area==G.hand and '张手牌' or plan.kind=='open' and '个卡包' or '张包内牌'
+    for i,c in ipairs(card.area.cards) do
+        if c==card then return action..'第 '..i..' '..unit end
+    end
+end
+
 local function details(plan)
     local d=plan and plan.details
     if not d and plan and plan.pack then
         text(plan.label,12,175,188,17)
         text(plan.kind=='open' and '余额 $'..G.GAME.dollars or '还可选择 '..plan.pack.choices..' 次',12,199,188,16)
-        text(not plan.ready and '等待就绪' or plan.cancel and '先取消误选' or plan.pick and '选择金框标出的牌'
-            or '点击金框中的按钮',12,223,188,17)
+        local hint=selectionHint(plan) or guide.visible and '点击金框中的按钮'
+            or plan.kind=='pass' and '点击跳过按钮' or plan.kind=='open' and '点击打开按钮'
+            or '点击所选牌下方的按钮'
+        text(hint,12,223,188,17)
         return
     end
     if not d and plan and plan.kind=='use' then
@@ -285,8 +308,7 @@ local function details(plan)
             or plan.kind=='cash' and '点击'..localize('b_cash_out')..'按钮'
             or plan.kind=='select' and '点击选择按钮'
             or plan.kind=='skip' and '点击跳过盲注按钮'
-            or plan.cancel and '取消红叉标出的牌'
-            or plan.pick and '选择金框标出的牌' or plan.targets and '点击'..plan.label..'按钮' or '点击金框中的按钮')
+            or selectionHint(plan) or '点击'..plan.label..'按钮')
         if step then text(step,12,197,188,17) end
         return
     end
@@ -341,6 +363,12 @@ function panel.draw(plan,held)
         elseif plan.shop then
             -- Leave the raised offer's price and confirmation button clear.
             width,x,y=280,.414,.29
+            local half=width*u/2
+            if not hidden and top<h*y+18*u and top+height()*scale>h*y-18*u
+                and left<w*x+half and left+212*scale>w*x-half then
+                -- The far edge clears even a 150% panel covering the shelf.
+                x=1-(half+8*u)/w
+            end
         end
         g.push(); g.translate(w*x,h*y); g.scale(u)
         box(-width/2,-18,width,36,well)
