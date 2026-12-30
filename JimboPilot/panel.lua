@@ -122,6 +122,13 @@ local function decision(plan,label)
         text(plan.label,16,83,82,17,paper,true)
         text(prompt,100,83,65,16,color)
         if n>0 then text(plan.selected..'/'..n,166,83,30,16,plan.selected==n and mint or grey) end
+    elseif plan.shop then
+        local sell=plan.kind=='sell'
+        local prompt=not plan.ready and '等待' or plan.cancel and '改选' or plan.pick and '待选' or '确认'
+        local color=not plan.ready and gold or plan.cancel and red or plan.pick and grey or mint
+        text(plan.label,15,83,sell and 94 or 137,17,paper,true)
+        text(prompt,sell and 111 or 155,83,sell and 29 or 40,16,color)
+        if sell then text('不可撤销',143,83,54,16,gold) end
     elseif not plan.targets then
         text(plan.label,16,83,180,19,paper,true)
     else
@@ -152,6 +159,7 @@ local function summary(plan,label)
     end
     decision(plan,label)
     if guide.saveFailed or layout.failed then text('设置未保存',12,118,188,16,gold)
+    elseif plan and plan.shop and plan.terms then text(plan.terms,12,118,188,16,gold)
     elseif shown(view,4) then text('战绩   暂不可用',12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
@@ -219,6 +227,13 @@ local function details(plan)
         return
     end
     if not d then
+        if plan and plan.shop then
+            text(plan.label,12,175,188,17)
+            text('余额 $'..G.GAME.dollars..'   下限 $'..G.GAME.bankrupt_at,12,199,188,16)
+            text(not plan.ready and '等待就绪' or plan.cancel and '先取消误选' or plan.pick and '选中目标牌'
+                or '点击'..plan.buttonLabel,12,223,188,17)
+            return
+        end
         local step=plan and (not plan.ready and '等待就绪' or plan.cancel and '取消红叉标出的牌'
             or plan.pick and '选择金框标出的牌' or plan.targets and '点击'..plan.label..'按钮' or '点击金框中的按钮')
         if step then text(step,12,197,188,17) end

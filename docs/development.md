@@ -143,3 +143,37 @@ run Y-NM1-24 Y-UM1-24
 
 - BW、BE、BX：在翻转小丑牌的首领盲注下，分别检查命运之轮、灵质和妖法。仅改变背面小丑牌的版本时，前两份请求应完全一致。翻正后，有可见的无版本小丑牌才列出使用建议；授权后失去资格，`native refused` 前须为零提交。恢复条件后，重新授权只使用一次。
 - NM、UM：在商店中使用库存里的隐者。选中后急停保留原牌，重新授权后余额从 51 变为 71。UM 仅在核对使用结果的一刻遮住计数，`unconfirmed` 应显示“结果待确认”；再次按单步不能重试，玩家仍可自行前往下一回合。
+
+## 商店单步验证
+
+[商店指引](features/shop.md)的建议只在 `phase='shop'` 生效。动作格式：
+
+- `{kind='buy',area='shop_jokers',slot=1}`：普通买入，`slot` 从当前请求对应区域的第一张牌起算。`canBuy` 表示资金和容量允许入库。
+- `{kind='sell',area='jokers',slot=1}`：售出，区域也可以是 `consumeables`。看牌上的 `canSell` 和 `sell`。`blocked` 是不可交易的原因。
+- `{kind='reroll'}` 或 `{kind='leave'}`：重掷或离开。`rerollCost` 是本次费用，`balanceFloor` 是余额下限。`purchases`、`rerolls` 是本局累计购买、重掷次数。
+
+`canBuyAndUse` 和 `canRedeem` 分别描述原生即买即用和兑换的可用性，不能作为普通买入许可。来源只引用本次局面，不能传入按钮或游戏对象。
+
+按上文准备隔离环境和 `run` 函数。在 Bash 中使用默认种子。`D` 使用普通白注、高等级高牌、起始资金和两张小丑牌；准备至第一家商店后，窗口输入和受控建议分别走游戏和助手的正常入口。`Playing` 调整货架类型概率，`Item` 增加持有的消耗牌。为区分实际帧率，最后一组用较小窗口，单独在低负载下运行。
+
+```bash
+run D-{Normal,Manual,Before,Final,Mouse,Accepted}_{buy,sell,reroll,leave}1-24
+run D-{Return,Transfer,After,Window}_buy1-24 D-{Return,Window}_sell1-24 D-After_{reroll,leave}1-24
+run D-Trade_sell1-24 D-Item_sell1-24 D-{Playing,Planet,Guard,Limits,Renew}_buy1-24
+run --jobs 3 D-Credit_sell{1-24,4-24,4-12} D-Credit_sell{1-24,4-24,4-12}
+```
+
+每次检查 `evidence/result`、`timing` 和 `request*.json`，对照隔离档案中的截图。`timing` 前三列是顺序、帧和实秒；状态行从事件名后依次记录余额、购买数、重掷数、货架、小丑牌和消耗牌的本地编号、三种商店锁、阶段和单步状态。编号只用于隔离观察。
+
+- `Manual` 与 `Normal` 对照手动和单步，比较同一局面、目标、资源、最终库存与阶段。`Mouse` 在首步前点牌接管，`Before` 在最后一步前按 F10，`Final` 在最后复核后注入停止，三者均不得提交。`Accepted` 在确定后效后停止。核对旧任务、迟到回复和下一次玩家操作。
+- `Return` 在原生回调返回处停止，`Window` 从同一动作发出后用窗口 F10。购买另在同物入库前后用 `Transfer`、`After` 切断，入库、购买次数和余额必须吻合。重掷、离开的 `After` 在原生取锁后用窗口 F10。以实际命中顺序为准。
+- `Trade` 先卖后买，两次授权。`Credit` 命中售出已入账、原物未离区，随后只观察新的购买建议。每档两次，核对 `fps`、取锁、入账、停止、离区及最终余额。`Item` 售出消耗牌，`Planet`、`Playing` 检查消耗牌和游戏牌进入各自区域。
+- `Guard` 由玩家重掷后，分别改变余额、替换同槽同面商品、同时改变两者，再查离区重入、价格、按钮和选择。`Limits` 对比隐藏信息变化前后的完整输入、不可用原因和唯一可选动作。`Renew` 对同一目标重新授权，旧任务不得生效；临时禁用按钮时等待，恢复后只提交一次。
+
+```bash
+run D-{Full,Move}_sell1-24 D-{Orange,Gold,Unclear}_buy1-24
+```
+
+- `Full` 在满栏且两区都有选择时核对两条路径：原生联动取消后可继续售出；同一帧另选货架商品则停止。`Move` 拖动两张相同的牌，区分手动换位、单步中换位、离区重入和同槽替换。核对实际售出对象和剩余对象。
+- `Orange`、`Gold` 检查易腐轮数、租金、变化后的失效和背面配对。`Guard` 的余额、换货及组合三种变化须显示失效；`Renew` 只显示等待。
+- 对照 `Manual` 和 `Normal` 的交易前后请求。`transactions` 只记录本局观察到的已确认交易，独立于 `history` 和 `submissions`。`Trade` 验证首笔记录不会被建议源修改。`Unclear` 在购买回调后临时改变余额，入库且购买数已变仍须待确认；F10、F9 和旧任务都不得补交，恢复余额证据后只确认一次。

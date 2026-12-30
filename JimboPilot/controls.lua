@@ -36,6 +36,13 @@ local function mark(node,scale,color,neighbor,anchor)
     g.setColor(color); g.setLineWidth((color==mint and 2 or 3)*scale)
     g.rectangle('line',-w/2,-h/2,w,h,7*scale)
     g.pop()
+    -- Shop prices occupy the top centre; raised inventory cards can touch
+    -- the top of the screen. Keep the badge beside the price and in view.
+    if not anchor and G.STATE==G.STATES.SHOP and node.area
+        and (node.area==G.shop_jokers or node.area==G.jokers or node.area==G.consumeables) then
+        x=x-w/2+10*scale
+        y=math.max(y,h/2+25*scale)
+    end
     g.push()
     if anchor=='right' then g.translate(x+w/2+13*scale,y); g.rotate(math.pi/2)
     else g.translate(x,y+(anchor=='bottom' and 1 or -1)*(h/2+13*scale)) end
@@ -55,7 +62,10 @@ end
 
 local function markers(plan,scale)
     if plan.kind=='use' then mark(plan.item,scale,plan.item.highlighted and mint or gold,nil,'bottom') end
-    if plan.targets then
+    if plan.shop and plan.card then
+        if plan.cancel then mark(plan.cancel,scale,red) end
+        mark(plan.card,scale,plan.card.highlighted and mint or gold)
+    elseif plan.targets then
         for i,card in ipairs(G.hand.cards) do
             local color = colors[plan.marks[card]]
             if color then mark(card,scale,color,G.hand.cards[i+1]) end

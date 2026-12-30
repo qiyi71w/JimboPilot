@@ -16,11 +16,12 @@ local function currentRun()
 end
 
 local function current()
-    return point and run == currentRun() and profile == G.SETTINGS.profile and scene.current(point)
+    return point and run == currentRun() and profile == G.SETTINGS.profile and scene.current(point,action)
 end
 
 local function retire()
-    expired = action and point.phase=='hand' and not point.submitted and run==currentRun() and scene.phase()=='hand'
+    expired = action and (point.phase=='hand' or action.shop) and not point.submitted
+        and run==currentRun() and scene.phase()==point.phase
     scene.release()
     point = nil
     return clear(expired and '指引已失效' or '等待就绪')
@@ -79,6 +80,10 @@ local function receive(token, result)
     if a.kind=='use' then
         action = scene.consume.bind(point,a)
         if not action then return clear('建议不可用') end
+    elseif point.phase == 'shop' and scene.shop.kinds[a.kind] then
+        local reason
+        action, reason = scene.shop.bind(point,a)
+        if not action then return clear(reason or '建议不可用') end
     elseif point.phase == 'hand' then
         action = scene.hand.bind(point,a)
         if not action then return clear('建议不可用') end
@@ -127,8 +132,8 @@ end
 
 local function check()
     local ready = not not scene.ready(point.phase)
-    if action and (action.kind=='use' or point.phase == 'hand') then
-        local handler = action.kind=='use' and scene.consume or scene.hand
+    if action and (action.shop or action.kind=='use' or point.phase == 'hand') then
+        local handler = action.shop and scene.shop or action.kind=='use' and scene.consume or scene.hand
         local reason = handler.refresh(action,ready)
         if reason then clear(reason); return end
         guidance.status = action.ready and action.label or '等待就绪'
@@ -176,13 +181,14 @@ end
 function guidance.update()
     local nextRun = currentRun()
     if nextRun ~= run or profile ~= G.SETTINGS.profile then
-        run, profile, history = nextRun, G.SETTINGS.profile, {submissions={}}
+        run, profile, history = nextRun, G.SETTINGS.profile, {submissions={},transactions={}}
         scene.track(nil)
         guidance.analyze()
     end
     if not run or not guidance.enabled then return end
     if not speed.supported then return clear(speed.reason) end
     scene.track(history.submissions)
+    scene.shop.track(history.transactions)
     if JimboPilot.step.pending then guidance.status = '结果待确认'; return end
     if not source then guidance.status = '未连接建议源'; return end
     if point and (not current() or (point.started and request and not action)) then retire() end
