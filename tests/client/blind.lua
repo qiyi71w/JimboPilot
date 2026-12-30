@@ -201,8 +201,13 @@ local function closeDuringDraw()
     local count,initial=#requests,releases
     input('drag off panel',1216,270,nil,'drag',center(G.hand.cards[1]))
     assert(panelDown and releases==initial and #G.hand.highlighted==0 and not G.CONTROLLER.dragging.target)
+    assert(#requests==count)
     for i=1,5 do input('card',center(G.hand.cards[i])) end
     assert(#G.hand.highlighted==5)
+    -- The source is silent: each changed selection supersedes the pending
+    -- observation. Freeze the request count at the last hand before closing.
+    count=#requests
+    for i=1,5 do assert(requests[count].view.areas.hand.cards[i].selected) end
     input('discard',center(G.buttons:get_UIE_by_ID('discard_button')))
     wait('drawing',function() return G.STATE==G.STATES.DRAW_TO_HAND end)
     local before=releases
@@ -223,6 +228,7 @@ local function closeDuringDraw()
     frames(24)
     note('manual selection',#G.hand.highlighted,card.highlighted,speed.current(),speed.pending,pilot.enabled)
     assert(releases==before+1 and #G.hand.highlighted==1 and card.highlighted)
+    assert(#requests==count)
     assert(not speed.override and not speed.pending and not pilot.enabled)
     shot('disabled-selection')
 end
@@ -371,6 +377,9 @@ local function run()
     wait('hand',function() return requests[#requests].view.phase=='hand' end)
     assert(#G.hand.cards>0 and not pilot.target() and not reply(req,'skip','Small',2))
     if mode=='S' then shop(requests[#requests]) end
+    if mode:sub(1,1)=='H' then
+        return assert(loadfile(os.getenv('HOME')..'/probe/hand.lua'))(mode,requests,nextRequest,input,center,wait,frames,shot,same,note)
+    end
     if mode=='D' then closeDuringDraw() end
 end
 if mode=='D' then

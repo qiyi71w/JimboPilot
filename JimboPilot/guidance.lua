@@ -1,11 +1,11 @@
 local scene, speed = ...
 local preference = 'jimbopilot-mode'
-local guidance = {enabled=love.filesystem.read(preference) ~= 'off'}
-local source, run, profile, history, point, request, action
+local guidance = {enabled=love.filesystem.read(preference) ~= 'off', visible=true}
+local source, run, profile, history, point, request, action, expired
 
 local function clear(status)
     request, action = nil, nil
-    guidance.status = status
+    guidance.status, guidance.elapsed = status, nil
     return false
 end
 
@@ -18,11 +18,19 @@ local function current()
     return point and run == currentRun() and profile == G.SETTINGS.profile and scene.current(point)
 end
 
+local function retire()
+    expired = action and point.phase=='hand' and not point.submitted and run==currentRun() and scene.phase()=='hand'
+    scene.release()
+    point = nil
+    return clear(expired and '指引已失效' or '等待就绪')
+end
+
 -- A fresh callback is the request token. It authorizes no game operation,
 -- and holds no reference to a native object or to the original observation.
 local function receive(token, result)
     if request ~= token then return false end
-    if not current() then return clear('局面已变化') end
+    if not current() then return retire() end
+    if point.started then return false end
     local rev = type(result) == 'table' and result.revision
     if token.revision and type(rev) == 'number' and rev <= token.revision then return false end
     if type(result) ~= 'table' or result.protocol ~= 1 then return clear('建议版本不兼容') end
@@ -34,23 +42,28 @@ local function receive(token, result)
     token.revision = rev
     local a = result.action
     if a == nil then return clear('暂无建议') end
-    if point.phase ~= 'blind' or type(a) ~= 'table' or a.blind ~= point.blind
-        or (a.kind ~= 'select' and a.kind ~= 'skip') or not point[a.kind] then return clear('建议不可用') end
-    action = {kind=a.kind, node=point[a.kind], label=(a.kind=='select' and '选择' or '跳过')..point.name}
+    if type(a) ~= 'table' then return clear('建议不可用') end
+    if point.phase == 'hand' then
+        action = scene.hand.bind(point,a)
+        if not action then return clear('建议不可用') end
+    elseif point.phase == 'blind' and a.blind == point.blind and (a.kind=='select' or a.kind=='skip') and point[a.kind] then
+        action = {kind=a.kind, node=point[a.kind], label=(a.kind=='select' and '选择' or '跳过')..point.name}
+    else return clear('建议不可用') end
+    guidance.elapsed = love.timer.getTime()-token.start
     guidance.status = '等待就绪'
     return true
 end
 
 local function ask()
-    clear('等待建议')
-    local token = {}
+    local token = {start=love.timer.getTime(),waiting=expired and '指引失效，等待建议' or '等待建议'}
+    clear(token.waiting)
     request = token
     source(scene.view(point,history),function(result) return receive(token,result) end)
 end
 
 function guidance.analyze()
     scene.release()
-    point = nil
+    point, expired = nil, nil
     clear('等待就绪')
 end
 
@@ -59,38 +72,58 @@ function guidance.setSource(provider)
     guidance.analyze()
 end
 
+function guidance.toggleMarkers()
+    guidance.visible = not guidance.visible
+end
+
 function guidance.toggle()
     guidance.enabled = not guidance.enabled
     guidance.analyze()
-    if not guidance.enabled then speed.restore() end
+    if not guidance.enabled then speed.restore(); scene.track(nil) end
     guidance.saveFailed = not love.filesystem.write(preference,guidance.enabled and 'on' or 'off')
 end
 
 local function check()
-    if not scene.ready(point.phase) then guidance.status = '等待就绪'; return end
-    local reason = scene.validate(point)
-    if reason then return clear(reason) end
-    if action then
-        guidance.status = action.label
-        return action.node
+    local ready = not not scene.ready(point.phase)
+    if action and point.phase == 'hand' then
+        local reason = scene.hand.refresh(action,ready)
+        if reason then clear(reason); return end
+        guidance.status = action.ready and action.label or '等待就绪'
+        return action
     end
-    if request then guidance.status = '等待建议' end
+    if not ready then guidance.status = '等待就绪'; return end
+    local reason = scene.validate(point)
+    if reason then clear(reason); return end
+    if action then
+        guidance.status, action.ready = action.label, true
+        return action
+    end
+    if request then guidance.status = request.waiting end
+end
+
+function guidance.plan()
+    if not action then return end
+    if current() then return check() end
+    retire()
 end
 
 function guidance.target()
-    if action and current() then return check() or nil end
+    local plan = guidance.plan()
+    return plan and plan.node
 end
 
 function guidance.update()
     local nextRun = currentRun()
     if nextRun ~= run or profile ~= G.SETTINGS.profile then
-        run, profile, history = nextRun, G.SETTINGS.profile, {}
+        run, profile, history = nextRun, G.SETTINGS.profile, {submissions={}}
+        scene.track(nil)
         guidance.analyze()
     end
     if not run or not guidance.enabled then return end
     if not speed.supported then return clear(speed.reason) end
+    scene.track(history.submissions)
     if not source then guidance.status = '未连接建议源'; return end
-    if point and not current() then guidance.analyze() end
+    if point and (not current() or (point.started and request and not action)) then retire() end
     if point then
         if request then check() end
         return

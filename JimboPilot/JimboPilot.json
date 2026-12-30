@@ -4,7 +4,7 @@
   "prefix": "jpil",
   "version": "0.1.0",
   "author": ["JimboPilot"],
-  "description": "普通对局的手动助手。支持临时调速与选盲指引，建议需连接来源。",
+  "description": "普通对局的手动助手。支持临时调速、选盲与手牌指引，建议需连接来源。",
   "main_file": "main.lua",
   "dependencies": ["Steamodded (>=1.0.0~BETA-1503a)"]
 }

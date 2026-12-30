@@ -20,6 +20,7 @@ end
 
 local function cardView(card, shop, held)
     local result = {selected=not not card.highlighted}
+    if card.area == G.hand then result.forced = card.ability.forced_selection or nil end
     if shop then result.cost = card.cost end
     if not revealed(card) then
         result.unknown = true
@@ -36,6 +37,71 @@ local function cardView(card, shop, held)
     return result
 end
 
+scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed)
+
+-- Record only accepted cards, in the game's submission order. Neither a
+-- suggestion nor selection alone establishes a play. Never retain card refs
+-- in history: a concealed discard must stay unknown even after it returns.
+local observed, submissions, concealed
+function scene.track(log)
+    if submissions ~= log then submissions, concealed = log, nil end
+    if not concealed then return end
+    for card,index in pairs(concealed) do
+        if card.area == G.play and card.states.visible and revealed(card) and card.VT.w > 0 then
+            local face = cardView(card)
+            face.selected = true
+            submissions[#submissions].cards[index] = face
+            concealed[card] = nil
+        elseif card.area ~= G.hand and card.area ~= G.play then
+            concealed[card] = nil
+        end
+    end
+    if not next(concealed) then concealed = nil end
+end
+
+local function observeSubmission(kind, counter)
+    local key = kind..'_cards_from_highlighted'
+    local submit = G.FUNCS[key]
+    G.FUNCS[key] = function(e, hook)
+        if not submissions or hook or G.STATE ~= G.STATES.SELECTING_HAND then return submit(e,hook) end
+        local score = G.GAME.round_scores[counter]
+        local before = score.amt
+        local result = submit(e,hook)
+        local count = score.amt-before
+        if count > 0 then
+            if observed then observed.submitted = true end
+            local cards = {}
+            concealed = nil
+            for i=1,count do
+                local card = G.hand.highlighted[i]
+                cards[i] = cardView(card)
+                if kind == 'play' and cards[i].unknown then
+                    concealed = concealed or {}
+                    concealed[card] = i
+                end
+            end
+            submissions[#submissions+1] = {kind=kind,round=G.GAME.round,cards=cards}
+        end
+        return result
+    end
+end
+observeSubmission('play','cards_played')
+observeSubmission('discard','cards_discarded')
+
+local function copySubmissions(log)
+    local copy = {}
+    for i,entry in ipairs(log) do
+        local cards = {}
+        for j,face in ipairs(entry.cards) do
+            local card = {}
+            for key,value in pairs(face) do card[key] = value end
+            cards[j] = card
+        end
+        copy[i] = {kind=entry.kind,round=entry.round,cards=cards}
+    end
+    return copy
+end
+
 local function displayed(name, phase)
     if name == 'hand' then return phase == 'hand' or phase == 'pack' end
     if name == 'pack_cards' then return phase == 'pack' end
@@ -44,11 +110,18 @@ local function displayed(name, phase)
 end
 
 -- Retire an observation even if the very same card is put back between frames.
-local observed
 local remove = Card.remove_from_area
 function Card:remove_from_area(...)
-    if observed and observed[self] ~= nil then observed.expired = true end
+    if observed and observed.members[self] ~= nil then observed.expired = true end
     return remove(self,...)
+end
+
+local highlight = Card.highlight
+function Card:highlight(value)
+    if observed and observed.faces and observed.faces[self] and (not not self.highlighted) ~= (not not value) then
+        observed.started = true
+    end
+    return highlight(self,value)
 end
 
 function scene.release()
@@ -117,7 +190,8 @@ function scene.capture(phase)
             point.areas[name] = list
         end
     end
-    observed = point.members
+    if phase == 'hand' then scene.hand.capture(point) end
+    observed = point
     return point
 end
 
@@ -125,13 +199,17 @@ function scene.current(point)
     local game, round = G.GAME, G.GAME.current_round
     if scene.phase() ~= point.phase or game.blind_on_deck ~= point.blind or point.ante ~= game.round_resets.ante
         or game.round ~= point.round or game.dollars ~= point.dollars or point.hands ~= round.hands_left
-        or point.discards ~= round.discards_left or point.members.expired then return false end
+        or point.discards ~= round.discards_left or point.expired or point.submitted then return false end
     if point.phase == 'blind' and point.boss ~= game.round_resets.blind_choices.Boss then return false end
     for name,list in pairs(point.areas) do
         local area = G[name]
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
-        for i,card in ipairs(list) do
-            if area.cards[i] ~= card or card.area ~= area or point.members[card] ~= revealed(card) then return false end
+        if name == 'hand' and point.faces then
+            if not scene.hand.current(point,area) then return false end
+        else
+            for i,card in ipairs(list) do
+                if area.cards[i] ~= card or card.area ~= area or point.members[card] ~= revealed(card) then return false end
+            end
         end
     end
     return true
@@ -139,7 +217,15 @@ end
 
 function scene.ready(phase)
     if phase == 'blind' then return speed.idle() and G.GAME.blind_on_deck and not G.CONTROLLER.locks.skip_blind end
-    return speed.ready()
+    if not speed.ready() then return false end
+    if phase == 'hand' then
+        -- During a flip the sprite changes face at zero width, before a
+        -- player can actually hit the card at its displayed position.
+        for _,card in ipairs(G.hand.cards) do
+            if not card.states.visible or card.pinch.x or card.VT.w ~= card.T.w then return false end
+        end
+    end
+    return true
 end
 
 function scene.validate(point)
@@ -154,6 +240,7 @@ function scene.view(point,history)
     -- Run Info exposes this ante even on Continue. It cannot establish the
     -- sequence of decisions before we started observing the current run.
     view.historyScope, view.blindProgress = 'observed', {}
+    view.submissions = copySubmissions(submissions)
     for _,name in ipairs(blinds) do
         local state = r.blind_states[name]
         if state ~= 'Hide' then view.blindProgress[name] = state end
@@ -186,8 +273,9 @@ function scene.view(point,history)
             end
         end
     elseif point.phase == 'hand' then
-        if point.hands > 0 and not g.blind.block_play then view.actions[1] = 'play' end
-        if point.discards > 0 then view.actions[#view.actions+1] = 'discard' end
+        view.playLimit, view.discardLimit = point.play, point.discard
+        if point.play > 0 then view.actions[1] = 'play' end
+        if point.discard > 0 then view.actions[#view.actions+1] = 'discard' end
         view.score, view.required = g.chips, g.blind.chips
     elseif point.phase == 'cash' then
         view.actions, view.payout = {'cash'}, g.current_round.dollars

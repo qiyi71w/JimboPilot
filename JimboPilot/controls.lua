@@ -3,10 +3,12 @@ local g = love.graphics
 local base, rim, slate = {0.065,0.09,0.10}, {0.39,0.48,0.49}, {0.18,0.25,0.28}
 local well, key, hot = {0.10,0.14,0.16}, {0.25,0.35,0.38}, {0.10,0.38,0.50}
 local paper, gold, mint = {1,1,0.97}, {1,0.81,0.28}, {0.37,1,0.77}
+local red, grey = {1,0.48,0.44}, {0.75,0.82,0.84}
+local colors = {pick=gold, selected=mint, cancel=red}
 local choices = {1, 4, 'native'}
 local keys = {
     {10,43,55,'1×'}, {70,43,55,'4×'}, {130,43,74,'恢复原版'},
-    {10,122,94,'重新分析'}, {110,122,94,'关闭助手'}
+    {10,122,94,'重新分析'}, {110,122,94,'关闭助手'}, {10,158,94,'隐藏指引'}
 }
 local held = {}
 
@@ -24,7 +26,7 @@ local function hit(x, y)
         if x>=110 and x<204 and y>=122 and y<151 then return 5 end
         return
     end
-    if x < 0 or x >= 214 or y < 0 or y >= 160 then return end
+    if x < 0 or x >= 214 or y < 0 or y >= 196 then return end
     for i,k in ipairs(keys) do
         if x>=k[1] and x<k[1]+k[3] and y>=k[2] and y<k[2]+29 then return i end
     end
@@ -44,17 +46,73 @@ local function text(str,x,y,width,color)
     g.print(str, font, x+(width-natural*k)/2, y-font:getHeight()*k/2, 0, k,k)
 end
 
-local function mark(node,scale)
+local function project(node)
     g.push(); node:translate_container(); prep_draw(node,1)
-    local x,y = g.transformPoint(0,0)
-    local right,bottom = g.transformPoint(node.VT.w,node.VT.h)
+    local x,y = g.transformPoint(node.VT.w/2,node.VT.h/2)
+    local ax,ay = g.transformPoint(node.VT.w,node.VT.h/2)
     g.pop(); g.pop()
-    for i,color in ipairs({base,gold}) do
-        g.setColor(color); g.setLineWidth((i==1 and 7 or 3)*scale)
-        g.rectangle('line',x-4*scale,y-4*scale,right-x+8*scale,bottom-y+8*scale,5*scale)
-        local cx = (x+right)/2
-        local p = (i==1 and 13 or 9)*scale
-        g.polygon('fill',cx-p,y-2*p-7*scale,cx+p,y-2*p-7*scale,cx,y-7*scale)
+    local w = 2*math.sqrt((ax-x)^2+(ay-y)^2)
+    return x,y,w,w*node.VT.h/node.VT.w,math.atan2(ay-y,ax-x)
+end
+
+local function mark(node,scale,color,neighbor)
+    if node.REMOVED or not node.states.visible or node.VT.w<=0 then return end
+    local x,y,w,h,r = project(node)
+    w,h = w+5*scale,h+5*scale
+    -- Clip to the exposed part of the fan, leaving the next rank readable.
+    local drag = G.CONTROLLER.dragging.target
+    if neighbor and neighbor.VT.w>0 and neighbor~=drag and node~=drag then
+        local nx,_,nw = project(neighbor)
+        local visible = math.min(w,math.max(24*scale,nx-nw/2-x+w/2-2*scale))
+        x,w = x-(w-visible)/2,visible
+    end
+    g.push(); g.translate(x,y); g.rotate(r)
+    g.setColor(base); g.setLineWidth(6*scale)
+    g.rectangle('line',-w/2,-h/2,w,h,7*scale)
+    g.setColor(color); g.setLineWidth((color==mint and 2 or 3)*scale)
+    g.rectangle('line',-w/2,-h/2,w,h,7*scale)
+    g.pop()
+    g.push(); g.translate(x,y-h/2-13*scale); g.scale(scale)
+    if color==gold then
+        g.setColor(base); g.polygon('fill',-11,-6,11,-6,0,6)
+        g.setColor(color); g.polygon('fill',-7,-4,7,-4,0,3)
+    else
+        box(-11,-10,22,20,base)
+        g.setColor(color); g.setLineWidth(3); g.setLineJoin('bevel')
+        if color==mint then g.line(-6,0,-2,4,6,-5)
+        else g.line(-5,-5,5,5); g.line(5,-5,-5,5) end
+    end
+    g.pop()
+end
+
+local function markers(plan,scale)
+    if plan.targets then
+        for i,card in ipairs(G.hand.cards) do
+            local color = colors[plan.marks[card]]
+            if color then mark(card,scale,color,G.hand.cards[i+1]) end
+        end
+    end
+    if plan.node then mark(plan.node,scale,gold) end
+end
+
+local function decision(plan)
+    box(10,83,194,30,well)
+    if not plan or not plan.targets or guidance.saveFailed then
+        text('手动',13,98,42,paper)
+        text(guidance.saveFailed and '设置未保存' or guidance.status,58,98,142,plan and mint or gold)
+        return
+    end
+    local n = #plan.targets
+    local prompt,color
+    if plan.extra>0 then prompt,color = '取消误选 '..plan.extra..' 张',red
+    elseif plan.pick then prompt,color = '还差 '..(n-plan.selected)..' 张',grey
+    else prompt,color = '已选 '..n..' 张',mint end
+    text(plan.label,13,98,38,paper)
+    text(prompt,53,98,93,color)
+    for i=1,n do
+        local x = 200-10*(n-i+1)
+        g.setColor(i<=plan.selected and mint or rim)
+        g.rectangle(i<=plan.selected and 'fill' or 'line',x,92,6,12,1)
     end
 end
 
@@ -66,8 +124,8 @@ function love.draw()
     local hover = hit(love.mouse.getPosition())
     g.push('all')
     g.origin(); g.setShader()
-    local target = guidance.target()
-    if target then mark(target,scale) end
+    local plan = guidance.plan()
+    if plan and guidance.visible then markers(plan,scale) end
     g.translate(left,top); g.scale(scale)
     if not guidance.enabled then
         box(108,120,98,33,base); box(110,122,94,26,hover==5 and hot or key)
@@ -75,7 +133,7 @@ function love.draw()
         if guidance.saveFailed then text('未保存',10,135,94,gold) end
         g.pop(); return
     end
-    box(0,0,214,160,base); box(2,2,210,153,rim); box(4,4,206,149,slate)
+    box(0,0,214,196,base); box(2,2,210,189,rim); box(4,4,206,185,slate)
     box(10,10,194,27,well)
     local current = (speed.override and '速度 ' or '原版 ')..speed.current()..'×'
     text(current,12,23,84,paper)
@@ -87,9 +145,10 @@ function love.draw()
         status, color = '就绪后 '..nextValue, gold
     end
     text(status,97,23,105,color)
-    box(10,83,194,30,well)
-    text('手动',13,98,42,paper)
-    text(guidance.saveFailed and '设置未保存' or guidance.status,58,98,142,target and mint or gold)
+    decision(plan)
+    if plan and not plan.ready then text('等待就绪',110,171,94,gold)
+    elseif guidance.elapsed then text(('手动 %.2f 秒'):format(guidance.elapsed),110,171,94,paper) end
+    keys[6][4] = guidance.visible and '隐藏指引' or '显示指引'
     for i,k in ipairs(keys) do
         local x,y,width = k[1],k[2],k[3]
         local selected = (speed.override or 'native') == choices[i]
@@ -119,7 +178,8 @@ function love.mousepressed(x,y,b,...)
     if love.mouse.isDown(b) then held[b] = i ~= nil end
     if not i then return press(x,y,b,...) end
     if b ~= 1 then return end
-    if i == 5 then guidance.toggle()
+    if i == 6 then guidance.toggleMarkers()
+    elseif i == 5 then guidance.toggle()
     elseif i == 4 and speed.supported then guidance.analyze()
     elseif choices[i] then speed.request(choices[i]) end
 end
