@@ -1,7 +1,7 @@
 -- Mounted only in the launcher's private copy of the loader.
 local mode,fps=os.getenv('PROBE_MODE'),tonumber(os.getenv('PROBE_FPS'))
 local suite,rate=mode:sub(2,-2),tonumber(mode:sub(-1))
-local name=mode:sub(1,1)=='H' and 'hand' or 'jokers'
+local name=({H='hand',J='jokers'})[mode:sub(1,1)]
 local guide,speed,step=JimboPilot.guidance,JimboPilot.speed,JimboPilot.step
 local now,dir=love.timer.getTime,os.getenv('HOME')..'/evidence/'
 local log=assert(io.open(dir..'timing','w'))
@@ -473,6 +473,11 @@ local function silent(req,area,a,b)
 end
 
 local function run()
+    local common={M=true,A=true,Cut=true,Race=true,Guard=true,View=true,Select=true,Silent=true,
+        Pending=true,Recover=true,Changed=true,Replace=true}
+    local specific={Return='hand',Blind='jokers',Cash='jokers',Shop='jokers'}
+    assert(name and (common[suite] or specific[suite]==name) and (rate==1 or rate==4),
+        'unknown reorder scenario: '..mode)
     wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
     G.FPS_CAP=fps
     local w=suite=='Race' and 640 or 960
