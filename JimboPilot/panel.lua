@@ -62,7 +62,7 @@ function panel.press(id,x,y,held)
     elseif id=='compact' then hidden,full=not full and not hidden,false
     elseif id=='hide' then hidden=true
     elseif id=='restore' then hidden=false
-    elseif id=='toggle' then guide.toggle()
+    elseif (id=='close' and guide.enabled) or (id=='open' and not guide.enabled) then guide.toggle()
     elseif id=='guide' then guide.toggleMarkers()
     elseif id=='analyze' and speed.supported and not step.pending then guide.analyze()
     elseif id=='start' and full and not hidden and page=='controls' and displayed and displayed==guide.plan() then step.start()
@@ -174,7 +174,7 @@ local function controls()
     button('analyze','重新分析',136,156,66,nil,not speed.supported or step.pending)
     button('hide','隐藏面板',10,188,66)
     button('stop','停止',80,188,52)
-    button('toggle','关闭助手',136,188,66)
+    button('close','关闭助手',136,188,66)
     local active=speed.override or 'native'
     button('1','1×',10,220,50,active==1 and mint,not speed.supported)
     button('4','4×',64,220,50,active==4 and mint,not speed.supported)
@@ -265,7 +265,7 @@ function panel.draw(plan,held)
     left,top,scale=position()
     g.translate(left,top); g.scale(scale)
     if not guide.enabled or hidden then
-        button(guide.enabled and 'restore' or 'toggle',guide.enabled and '显示面板' or '开启助手',0,0,110,blue)
+        button(guide.enabled and 'restore' or 'open',guide.enabled and '显示面板' or '开启助手',0,0,110,blue)
         local message=guide.enabled and notice()
         if message then
             local top=guide.visible and -78 or -40

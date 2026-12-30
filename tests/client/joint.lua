@@ -151,7 +151,7 @@ local function tap(id)
     else x,y=buttons[id][1]*scale,buttons[id][2]*scale end
     return ('mousemove --window %%1 %d %d mousedown 1 mouseup 1'):format(x,y)
 end
-local function burst(first,second)
+local function batch(command,count)
     local events={}
     local down,up=love.mousepressed,love.mousereleased
     function love.mousepressed(x,y,b,...)
@@ -161,10 +161,13 @@ local function burst(first,second)
         note('burst up',x,y,b); return up(x,y,b,...)
     end
     -- XTEST writes the whole gesture before the next pump, not Lua callbacks.
-    xtest(tap(first)..' '..tap(second))
+    note('X input',command); xtest(command)
     frames(3)
     love.mousepressed,love.mousereleased=down,up
-    assert(#events==2 and events[1][1]==events[2][1],'missed same-frame presses')
+    assert(#events==(count or 2) and events[1][1]==events[#events][1],'missed same-frame presses')
+end
+local function burst(first,second)
+    batch(tap(first)..' '..tap(second))
 end
 local function controls()
     local h=G.hand.cards
@@ -180,6 +183,65 @@ local function controls()
     burst(h[4],'guide'); assert(h[4].highlighted and guide.visible)
     assert(#G.hand.highlighted==2 and grants==2 and sends==0)
     input('click',h[3]); assert(not h[3].highlighted and h[4].highlighted)
+end
+local function mixed()
+    local h=G.hand.cards
+    local round=G.GAME.current_round
+    local hands,discards=round.hands_left,round.discards_left
+    input('click',h[1]); assert(h[1].highlighted)
+    local button=G.buttons:get_UIE_by_ID('play_button')
+    local callback=assert(button.config.button)
+    local play=G.FUNCS[callback]
+    local fired=0
+    G.FUNCS[callback]=function(...)
+        fired=fired+1; note('native play',fired); return play(...)
+    end
+    local x,y=center(button)
+    local endAtPlay=(' mousemove --window %%1 %d %d'):format(x,y)
+    batch(tap('guide')..' '..tap(h[3])..endAtPlay)
+    assert(h[3].highlighted and h[1].highlighted and #G.hand.highlighted==2)
+    batch(tap(h[3])..' '..tap('guide')..endAtPlay)
+    assert(not h[3].highlighted and #G.hand.highlighted==1)
+    local cx,cy=center(h[3])
+    batch(tap('guide')..(' mousemove --window %%1 %d %d mousedown 1'):format(cx,cy)..endAtPlay..' mouseup 1')
+    assert(not h[3].highlighted and not G.CONTROLLER.dragging.target)
+    batch(tap(h[3])..' '..tap('guide')..' '..tap(h[4]),3)
+    frames(6); shot('first')
+    assert(h[3].highlighted and not h[4].highlighted and #G.hand.highlighted==2)
+    input('click',h[3]); assert(not h[3].highlighted and h[1].highlighted)
+    assert(fired==0 and round.hands_left==hands and round.discards_left==discards and sends==0)
+    G.FUNCS[callback]=play
+    delay=2
+    local right='mousemove --window %1 330 260 mousedown 3 mouseup 3'
+    for i=1,4 do
+        panel(rate); panel('start'); assert(grants==i)
+        local old=ticket
+        local player=i<=2 and right or tap(h[3])
+        local choice=tap(5-rate)
+        local playerFirst=i%2==1
+        batch(playerFirst and player..' '..choice or choice..' '..player)
+        stale(old)
+        note('ordered',i,sends,stops,speed.current(),speed.pending,#G.hand.highlighted)
+        assert(stops==i and sends==0 and not speed.pending and speed.current()==(playerFirst and 5-rate or 2))
+        if i<=2 then
+            assert(#G.hand.highlighted==0)
+            input('click',h[1]); assert(h[1].highlighted)
+        else assert(h[3].highlighted==playerFirst) end
+    end
+    assert(round.hands_left==hands and round.discards_left==discards and not accepted)
+end
+local function switches()
+    delay=2; panel('start'); assert(grants==1)
+    local old=ticket
+    burst('close','close'); stale(old); shot('closed')
+    assert(not guide.enabled and #requests==1 and sends==0 and speed.current()==2)
+    burst('show','show'); wait('reopened',function() return requests[2] end)
+    assert(guide.enabled and #requests==2 and not requests[1]{protocol=1,revision=2})
+    offer('play'); stale(old); shot('reopened')
+    assert(sends==0 and grants==1 and not step.status and #requests==2)
+    burst('close','close'); frames(10)
+    assert(not guide.enabled and #requests==2 and not guide.plan() and not speed.override)
+    G:save_settings(); frames(10)
 end
 local function settlement()
     local oldReply=requests[1]
@@ -269,7 +331,9 @@ local function settlement()
 end
 local function interrupt()
     local h=G.hand.cards
-    delay=1.3
+    -- Reach the pre-dispatch cut even with two window gestures and a
+    -- screenshot at 12 FPS. Still wait past the ticket's actual deadline.
+    delay=3
     panel('start'); local old=ticket
     panel('close'); assert(not guide.enabled and not guide.plan() and not speed.override)
     shot('closed'); panel('show'); wait('reopened',function() return requests[2] end)
@@ -396,7 +460,7 @@ local function restarted()
     frames(30); assert(grants==0 and sends==0 and not step.status and #G.hand.highlighted==0)
     input('click',G.hand.cards[1]); assert(G.hand.cards[1].highlighted)
 end
-local cases={Panel=controls,Interrupt=interrupt,Isolate=isolate,Pause=pause,Reenter=reenter,
+local cases={Panel=controls,Mixed=mixed,Switch=switches,Interrupt=interrupt,Isolate=isolate,Pause=pause,Reenter=reenter,
     Quit=quitting,Restart=restarted,Button=settlement,Clock=settlement,Score=settlement,Draw=settlement,
     Cash=settlement,DrawCut=settlement,ScoreCut=settlement,CashCut=settlement,
     DrawTake=settlement,ScoreTake=settlement,CashTake=settlement}
@@ -405,7 +469,7 @@ local function run()
     assert(G.SETTINGS.GAMESPEED==2,'restart with the native 2x settings from X')
     note('runtime',G.VERSION,SMODS.version,SMODS.Mods.Lovely.version,love.getVersion(),G.SETTINGS.GAMESPEED,fps)
     G.FPS_CAP=fps
-    scale=(suite=='Panel' or suite=='Interrupt') and .75 or .5
+    scale=(suite=='Panel' or suite=='Interrupt' or suite=='Mixed' or suite=='Switch') and .75 or .5
     local w,h=1280*scale,720*scale
     love.window.updateMode(w,h,{fullscreen=false,vsync=0}); love.resize(w,h)
     G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})

@@ -71,26 +71,35 @@ function love.draw()
     g.pop()
 end
 
--- When one pump contains both a panel press and a table press, the last
--- frame's hover is not the native target. Use the current collision result
--- just for native resolution; the controller owns all subsequent hover work.
-local panelInput
+-- The native controller has one left press/release slot per update. In a
+-- mixed pump keep the first pair and let the controller perform the click
+-- or drag at its usual boundary, with its usual locks. Never replay a tap.
+local collision = Controller.get_cursor_collision
+local mixedQueue,pressed
+local function atPress(c,x,y)
+    local unit=G.TILESCALE*G.TILESIZE
+    collision(c,{x=x/unit,y=y/unit})
+    c:set_cursor_hover()
+    return c.cursor_hover.target
+end
 local left = Controller.L_cursor_press
 function Controller:L_cursor_press(...)
-    if not panelInput or not self.L_cursor_queue or not self.HID.mouse then return left(self,...) end
+    if not mixedQueue or self.L_cursor_queue~=mixedQueue then return left(self,...) end
     local previous=self.hovering.target
-    self.hovering.target=self.cursor_hover.target
+    -- A menu or changed scene must not redirect the press to a new object.
+    self.hovering.target=self.cursor_hover.target==pressed and pressed or G.ROOM
     local result=left(self,...)
     self.hovering.target=previous
+    mixedQueue,pressed=nil,nil
     return result
 end
-
-local collision = Controller.get_cursor_collision
 function Controller:get_cursor_collision(cursor)
+    local queued=self.L_cursor_queue
+    if mixedQueue and queued==mixedQueue then
+        local unit=G.TILESCALE*G.TILESIZE
+        return collision(self,{x=queued.x/unit,y=queued.y/unit})
+    end
     if not self.HID.controller and not self.dragging.target and (held[1] or panel.hit(love.mouse.getPosition())) then
-        -- A table tap and a panel tap can arrive together. The native press
-        -- still needs its own hit test, not the last position over the panel.
-        local queued=self.L_cursor_queue
         if queued then
             local unit=G.TILESCALE*G.TILESIZE
             return collision(self,{x=queued.x/unit,y=queued.y/unit})
@@ -102,32 +111,74 @@ function Controller:get_cursor_collision(cursor)
     return collision(self,cursor)
 end
 
--- The native pump keeps only the last press and delivers it after releases
--- and keys. Consume panel gestures in poll order, leaving the game's press
--- (including its touch handling) to the original pump.
+-- The game defers only its last mouse press. Look ahead within this pump
+-- when the table comes first: a pure game batch goes to the original loop
+-- unchanged, including touch and its release-before-press ordering.
 local poll,press = love.event.poll,love.mousepressed
-local panelPress
+local pending,first,last={},1,0
+local panelInput,panelPress
+local function lookAhead(nextEvent)
+    while true do
+        local name,x,y,b,d,e,f=nextEvent()
+        if not name then return end
+        last=last+1
+        local row=pending[last] or {}
+        pending[last]=row
+        row[1],row[2],row[3],row[4],row[5],row[6],row[7]=name,x,y,b,d,e,f
+        if name=='mousepressed' and panel.hit(x,y) then return true end
+    end
+end
+local function readEvent(nextEvent)
+    if first>last then return nextEvent() end
+    local row=pending[first]
+    first=first+1
+    local name,x,y,b,d,e,f=unpack(row,1,7)
+    for i=1,7 do row[i]=nil end
+    return name,x,y,b,d,e,f
+end
 function love.mousepressed(x,y,b,...)
-    if not panelPress then return press(x,y,b,...) end
-    if b==1 then panel.press(panelPress,x,y,love.mouse.isDown(b)) end
+    if panelPress then
+        if b==1 then panel.press(panelPress,x,y,love.mouse.isDown(b)) end
+    elseif held[b]~='extra' then return press(x,y,b,...) end
+end
+local function tablePress(x,y,b,d,e,f)
+    local c=G.CONTROLLER
+    if b==1 and mixedQueue and pressed~=G.ROOM then
+        held[b]='extra'
+        love.handlers.mousepressed(x,y,b,d,e,f)
+        return
+    end
+    local previous=c.hovering.target
+    local target=atPress(c,x,y)
+    c.hovering.target=target
+    love.handlers.mousepressed(x,y,b,d,e,f)
+    c.hovering.target=previous
+    if b==1 and c.L_cursor_queue then
+        mixedQueue,pressed=c.L_cursor_queue,target
+        JimboPilot.step.blockInput(target)
+    end
 end
 local function events(nextEvent)
     while true do
-        local name,x,y,b,d,e,f=nextEvent()
+        local name,x,y,b,d,e,f=readEvent(nextEvent)
         if name~='mousepressed' then return name,x,y,b,d,e,f end
         local id=panel.hit(x,y)
         held[b]=id~=nil
-        if not id then
+        if id then
+            panelPress,panelInput=id,true
+            love.handlers.mousepressed(x,y,b,d,e,f)
+            panelPress=nil
+        else
             JimboPilot.step.blockInput()
-            return name,x,y,b,d,e,f
+            if not panelInput and last==0 and not d and speed.visible() then panelInput=lookAhead(nextEvent) end
+            if not panelInput or d then return name,x,y,b,d,e,f end
+            tablePress(x,y,b,d,e,f)
         end
-        panelPress,panelInput=id,true
-        love.handlers.mousepressed(x,y,b,d,e,f)
-        panelPress=nil
     end
 end
 function love.event.poll()
-    panelInput=false
+    panelInput,first,last=false,1,0
+    mixedQueue,pressed=nil,nil
     return events,poll()
 end
 
@@ -136,6 +187,7 @@ function love.mousereleased(x,y,b,...)
     local owned = held[b]
     held[b] = nil
     if owned then
+        if owned=='extra' then return end
         panelInput=true
         if b == 1 then panel.release(x,y) end
         return

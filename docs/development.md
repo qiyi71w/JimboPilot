@@ -106,6 +106,9 @@ run --restart "$RUNS/$I_RUN/.local/share/love/Balatro/settings.jkr" B-IR-24
 ```sh
 joint() { run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" "$@"; }
 joint J-Panel1-24 J-Panel4-24 J-Interrupt4-24 J-Isolate4-24
+joint J-Mixed1-24 J-Mixed4-24 J-Switch1-24
+# SWITCH_RUN 取刚才 J-Switch1-24 的目录名。
+run --restart "$RUNS/$SWITCH_RUN/.local/share/love/Balatro/settings.jkr" B-O-24
 joint J-Pause4-24 J-Reenter4-24 J-Quit4-24
 # QUIT_RUN 取刚才 J-Quit4-24 的目录名。
 run --restart "$RUNS/$QUIT_RUN/.local/share/love/Balatro/settings.jkr" J-Restart4-24
@@ -123,6 +126,7 @@ done
 `tests/client/joint.lua` 只挂载在测试副本。每次检查 `evidence/result`、`timing`、`request*.json` 和隔离档案内的截图。输入来自窗口，短按组合由客户端调用私有显示上的 `xdotool`，同帧与否看实际收到的帧号。`release` 是内部重放过期任务，应始终被挡。记录中的 `initial` 到 `final` 可用于计算实际帧率。
 
 - `Panel`：同帧单步和停止，两种先后都不得派发；再让面板和牌桌按两种顺序接收点击，牌桌各选中一次。`Isolate`：误选、悬停、空白、改速、拖过手牌、面板左右键，最后确认原授权只提交一次。
+- `Mixed`：点手牌后把光标移到可用的出牌按钮，同帧穿插面板点击。正反序与拖动都不能意外出牌。原版每次更新只处理一对左键手势，两个牌桌点击夹面板时保留第一对，下一帧不补点。接管后再点倍率应保留新选择，反过来则恢复原值。`Switch`：同帧连点关闭或开启两次，检查仅明确开启才有新请求。最后保持关闭，用 `B-O` 从隔离设置重启并手动开启。
 - `Interrupt`：无源、执行中和等待未回包时隐藏面板按 F10；在面板关闭、重开及来源断开、恢复后检查旧任务。`Pause`：菜单中 F8 关闭或 F10 停止，比赛信息弹窗中由夹具改变选择，另测菜单和失焦返回后原授权继续。`Reenter` 从主菜单继续，比较两份请求的公开手牌。`Quit` 在授权后退出；`Restart` 以同种子重启，仍需玩家授权。
 - `Button`：零间隔选牌后确认按钮尚不可用，下一帧复核后才提交。`Draw`：补牌中登记另一档，等下一手才生效。重放旧任务不提交，再点单步才可出牌。`Score` 在途失焦后返回，计分中改速。`Cash` 用升级高牌的起点，等收款可用才换档。`Cut` 用 F10，`Take` 用牌桌右键接管（收款场景增加一张小丑牌），只在安全时恢复 2×。核对旧任务到期、资源和下一次手选或收款。
 - `Clock`：观察器设置本次任务到期时间，分别等待 0.5、5 和 0 秒。核对 `due delta` 和独立 250 毫秒截止点的 `deadline`，以单调实秒计算。这是计时夹具，不测推理耗时。

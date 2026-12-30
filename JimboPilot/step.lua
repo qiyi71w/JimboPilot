@@ -24,10 +24,6 @@ function step.cancel()
     noticeUntil = now()+1.2
 end
 
-function step.blockInput()
-    input = true
-end
-
 function step.stop()
     input = true
     step.cancel()
@@ -110,12 +106,23 @@ end
 local function pressTarget(target)
     if target and target ~= G.ROOM and not menu(target) then takeover() end
 end
+-- Mixed mouse batches can contain a later explicit speed choice. Resolve
+-- takeover at the press, not after that choice at controller update.
+local checked
+function step.blockInput(target)
+    input=true
+    if target and not G.SETTINGS.paused then
+        checked=G.CONTROLLER.L_cursor_queue
+        pressTarget(target.states.click.can and target or target:can_drag())
+    end
+end
 local left = Controller.L_cursor_press
 function Controller:L_cursor_press(...)
     local result = left(self,...)
-    if not self.cursor_down.handled and not G.SETTINGS.paused then
+    if not self.cursor_down.handled and not G.SETTINGS.paused and (not checked or checked~=self.L_cursor_queue) then
         pressTarget(self.cursor_down.target)
     end
+    checked=nil
     return result
 end
 
