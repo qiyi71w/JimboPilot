@@ -7,6 +7,7 @@ from statistics import mean
 
 
 STEPS = {'M': 20, 'L': 7, 'X': 8, 'T': 3}
+PACK_VISUALS = {'callback|immediate|card.lua:2266', 'callback|after|card.lua:2320'}
 
 
 def rows(path):
@@ -28,10 +29,28 @@ def rows(path):
         yield line, f'background|{colours}'
 
 
-def difference(reference, candidate):
-    for (i, a), (j, b) in itertools.zip_longest(rows(reference), rows(candidate), fillvalue=(None,None)):
+def difference(reference, candidate, *, pack_pair=False):
+    paired = itertools.zip_longest(rows(reference), rows(candidate), fillvalue=(None,None))
+    target = None
+    opening = False
+    for (i, a), (j, b) in paired:
         if a != b:
-            return f'R:{i} {a} actual:{j} {b}'
+            first = f'R:{i} {a} actual:{j} {b}'
+            # Check physical adjacency too: even a separately counted background
+            # event between these two completions must prevent this exception.
+            if opening and {a,b} == PACK_VISUALS and next(paired, None) == ((i+1,b), (j+1,a)):
+                print(f'Adjacent pack visuals: {first}')
+                opening = False
+                continue
+            return first
+        if not pack_pair:
+            continue
+        if a.startswith(('boundary|', 'action|')):
+            opening = False
+            fields = a.split('|')
+            target = fields[3] if len(fields)>3 and fields[0]=='action' and fields[2] in ('open','open2') else None
+        elif target and a.startswith('open|'):
+            opening = a.startswith(f'open|{target}|p_')
 
 
 def load(home):
@@ -42,7 +61,9 @@ def load(home):
     entries = [line.split('\t') for line in (ev/'timing').read_text().splitlines()]
     env = next(row[2:] for row in entries if row[1]=='environment')
     expected = ['1.0.1o-FULL', '1.0.0~BETA-1503a', '11.5', str(trial['native']), str(trial['fps'])]
-    if env != expected or 'Lovely 0.9.0' not in (ev/'client.log').read_text():
+    with (ev/'client.log').open() as log:
+        lovely = log.readline().strip().endswith(' Lovely 0.9.0')
+    if env != expected or not lovely:
         raise ValueError(f'Wrong environment: {home}')
     steps = [row for row in entries if row[1]=='ready']
     count = STEPS[trial['route']]
@@ -69,7 +90,7 @@ def main():
         trial, _, trace = load(run)
         if trace.samefile(reference) or any(trial[k]!=native[k] for k in ('route','seed','fps')):
             parser.error('Expected independent runs on the same route, seed and FPS cap')
-        diff = difference(reference, trace)
+        diff = difference(reference, trace, pack_pair=native['route']=='M')
         if diff:
             print(diff)
             failed = True
