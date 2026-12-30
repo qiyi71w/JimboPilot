@@ -8,7 +8,7 @@ local function send(request,kind,slots,rev)
 end
 local function analyze()
     local n=#requests
-    input('analyze',1213,381)
+    input('analyze')
     return nextRequest(n,'hand')
 end
 local function click(card)
@@ -72,8 +72,8 @@ if mode=='H' then
     local button=G.buttons:get_UIE_by_ID('discard_button')
     check('corrected',plan,2,0,button)
     input('details',1143,514); shot('discard-details')
-    input('compact',1232,234); check('compact-ready',plan,2,0,button)
-    input('expand',1232,234)
+    input('compact'); check('compact-ready',plan,2,0,button)
+    input('expand')
     local next=analyze()
     assert(not send(req,'play',{1},6) and next.view.areas.hand.cards[2].selected and next.view.areas.hand.cards[4].selected)
     assert(send(next,'discard',{2,4}))

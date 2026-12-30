@@ -22,7 +22,11 @@ local function wait(label, predicate)
     note(label,G.STATE,G.SETTINGS.profile,pilot.status,speed.current(),#requests)
 end
 local function frames(n) for i=1,n do coroutine.yield() end end
+-- Default 1280x720 controls; moved or scaled layouts supply their own points.
+local toggle={1232,234}
+local controls={expand=toggle,compact=toggle,analyze={1213,381}}
 local function input(choice,x,y,hold,gesture,toX,toY)
+    if x==nil then x,y=unpack(controls[choice]) end
     clicks = clicks+1
     note('window',clicks,choice,x,y)
     save('click'..clicks,JSON.encode({choice=choice,x=x,y=y,hold=hold,action=hold and 'key' or gesture or 'click',toX=toX,toY=toY,
@@ -143,7 +147,7 @@ local function lifecycle(req,select)
 end
 local function analyze()
     local n=#requests
-    input('analyze',1213,381)
+    input('analyze')
     return nextRequest(n,'blind')
 end
 local function blindPair(req)
@@ -190,12 +194,12 @@ local function failures(req,select)
     end
     G.CONTROLLER.locks.test=true
     frames(5); locked('locked')
-    input('compact',1232,234); locked('locked-compact')
+    input('compact'); locked('locked-compact')
     G.CONTROLLER.locks.test=nil
     wait('unlocked',function() return pilot.target()==select end)
     assert(pilot.plan()==live and pilot.elapsed==elapsed and not pilot.waitingLabel())
     shot('revalidated-compact')
-    input('expand',1232,234); shot('revalidated')
+    input('expand'); shot('revalidated')
     local skip=G.blind_select_opts.small:get_UIE_by_ID('tag_Small').children[2]
     G.CONTROLLER.locks.test=true
     frames(5)
@@ -266,7 +270,7 @@ local function shop(req)
     card.base=G.hand.cards[2].base
     assert(card.base~=base)
     count=#requests
-    input('analyze',1213,381)
+    input('analyze')
     assert(same(hidden.view,nextRequest(count,'hand').view))
     card.base=base
     count=#requests
@@ -279,7 +283,7 @@ local function shop(req)
     local replaced=nextRequest(count,'hand')
     assert(not shown.reply({protocol=1,revision=1}) and replaced~=shown)
     frames(12); input('card',center(G.hand.cards[1]))
-    count=#requests; input('analyze',1213,381)
+    count=#requests; input('analyze')
     local selected=nextRequest(count,'hand')
     assert(selected.view.areas.hand.cards[1].selected)
     count=#requests
@@ -425,7 +429,7 @@ local function run()
     if mode=='P' then return lifecycle(req,select) end
     if mode=='L' or mode=='V' or mode=='HB' then return ending(req) end
     if mode=='G' or mode=='D' or mode=='C' or mode=='S' or mode:sub(1,1)=='H' then
-        input('expand',1232,234)
+        input('expand')
     end
     if mode=='G' then req=failures(req,select) end
     assert(reply(req,'select','Small'))
