@@ -4,6 +4,7 @@ local guidance = {enabled=love.filesystem.read(preference) ~= 'off', visible=tru
 local source, run, profile, history, point, request, action, expired
 
 local function clear(status)
+    if action then JimboPilot.step.cancel() end
     request, action = nil, nil
     guidance.status, guidance.elapsed = status, nil
     return false
@@ -57,7 +58,12 @@ end
 local function receive(token, result)
     if request ~= token then return false end
     if not current() then return retire() end
-    if point.started then return false end
+    if point.started then
+        -- A late revision cannot replace a claimed action, but a changed
+        -- target observed here must still invalidate the grant immediately.
+        JimboPilot.step.recheck()
+        return false
+    end
     local rev = type(result) == 'table' and result.revision
     if token.revision and type(rev) == 'number' and rev <= token.revision then return false end
     if type(result) ~= 'table' or result.protocol ~= 1 then return clear('建议版本不兼容') end
@@ -93,6 +99,10 @@ function guidance.analyze()
     scene.release()
     point, expired = nil, nil
     clear('等待就绪')
+end
+
+function guidance.interrupt()
+    if request and not action then clear('已停止') end
 end
 
 function guidance.setSource(provider)
@@ -143,6 +153,16 @@ function guidance.waitingLabel()
     end
 end
 
+-- Freeze this particular request, not just its suggestion's value. A fresh
+-- request always binds a different action even for identical targets.
+function guidance.claim()
+    local plan = guidance.plan()
+    if plan and plan.executor then
+        point.started = true
+        return plan
+    end
+end
+
 function guidance.target()
     local plan = guidance.plan()
     return plan and plan.node
@@ -158,6 +178,7 @@ function guidance.update()
     if not run or not guidance.enabled then return end
     if not speed.supported then return clear(speed.reason) end
     scene.track(history.submissions)
+    if JimboPilot.step.pending then guidance.status = '结果待确认'; return end
     if not source then guidance.status = '未连接建议源'; return end
     if point and (not current() or (point.started and request and not action)) then retire() end
     if point then
