@@ -99,6 +99,34 @@ run --restart "$RUNS/$I_RUN/.local/share/love/Balatro/settings.jkr" B-IR-24
 - I：第八底注，五张小丑牌、两张消耗牌和五张出牌目标。对照 `inventory`、`consumable` 与移走面板后的 `uncovered`。分别隐藏精简计时和完整战绩，滚轮放大至 110%，拖至右下角锁定，尝试移动及缩放。在 1280×720、1024×768、1600×900 间切换，检查 `locked`、`narrow`、`hidden-narrow`、`restored-narrow`、`large`、`returned`。
 - IR：仅复制游戏设置和独立偏好。核对 `restart`、`restart-narrow`、`restart-full` 的位置、锁、大小与两组字段。点隐藏指引和复位，检查 `reset` 位置、100% 和解锁状态，再显示指引、收起并手选盲注。不能恢复上次的目标。
 
+## 单步、暂停与调速联验
+
+先跑[单步出牌和弃牌](features/step.md#隔离验证)的手动、单步和接管对照。再用下方定向检查中 `X-X-24` 保存的原版 2× 设置启动 `J`。用 `--restart` 时，以 `timing` 的 `runtime` 行中游戏实际读到的倍率为准，`trial.json` 中的 `native` 是新建档案的默认值。用例名末尾是面板选择的倍率和帧率上限。`Restart` 则只检查原值，不选档。
+
+```sh
+joint() { run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" "$@"; }
+joint J-Panel1-24 J-Panel4-24 J-Interrupt4-24 J-Isolate4-24
+joint J-Pause4-24 J-Reenter4-24 J-Quit4-24
+# QUIT_RUN 取刚才 J-Quit4-24 的目录名。
+run --restart "$RUNS/$QUIT_RUN/.local/share/love/Balatro/settings.jkr" J-Restart4-24
+for sample in 1-24 4-24 4-12; do
+    for repeat in 1 2; do
+        joint J-Button"$sample" J-Draw"$sample" J-DrawTake"$sample" J-ScoreTake"$sample"
+    done
+done
+for rate in 1 4; do
+    joint J-Clock"$rate"-24 J-Score"$rate"-24 J-Cash"$rate"-24
+    joint J-DrawCut"$rate"-24 J-ScoreCut"$rate"-24 J-CashCut"$rate"-24 J-CashTake"$rate"-24
+done
+```
+
+`tests/client/joint.lua` 只挂载在测试副本。每次检查 `evidence/result`、`timing`、`request*.json` 和隔离档案内的截图。输入来自窗口，短按组合由客户端调用私有显示上的 `xdotool`，同帧与否看实际收到的帧号。`release` 是内部重放过期任务，应始终被挡。记录中的 `initial` 到 `final` 可用于计算实际帧率。
+
+- `Panel`：同帧单步和停止，两种先后都不得派发；再让面板和牌桌按两种顺序接收点击，牌桌各选中一次。`Isolate`：误选、悬停、空白、改速、拖过手牌、面板左右键，最后确认原授权只提交一次。
+- `Interrupt`：无源、执行中和等待未回包时隐藏面板按 F10；在面板关闭、重开及来源断开、恢复后检查旧任务。`Pause`：菜单中 F8 关闭或 F10 停止，比赛信息弹窗中由夹具改变选择，另测菜单和失焦返回后原授权继续。`Reenter` 从主菜单继续，比较两份请求的公开手牌。`Quit` 在授权后退出；`Restart` 以同种子重启，仍需玩家授权。
+- `Button`：零间隔选牌后确认按钮尚不可用，下一帧复核后才提交。`Draw`：补牌中登记另一档，等下一手才生效。重放旧任务不提交，再点单步才可出牌。`Score` 在途失焦后返回，计分中改速。`Cash` 用升级高牌的起点，等收款可用才换档。`Cut` 用 F10，`Take` 用牌桌右键接管（收款场景增加一张小丑牌），只在安全时恢复 2×。核对旧任务到期、资源和下一次手选或收款。
+- `Clock`：观察器设置本次任务到期时间，分别等待 0.5、5 和 0 秒。核对 `due delta` 和独立 250 毫秒截止点的 `deadline`，以单调实秒计算。这是计时夹具，不测推理耗时。
+
 ## 定向检查
 
 ```sh

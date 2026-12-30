@@ -24,8 +24,16 @@ function step.cancel()
     noticeUntil = now()+1.2
 end
 
+function step.blockInput()
+    input = true
+end
+
 function step.stop()
+    input = true
     step.cancel()
+    if not receipt and guidance.enabled then
+        step.status, noticeUntil = '已停止', now()+1.2
+    end
     guidance.interrupt()
     speed.restore()
 end
@@ -76,6 +84,9 @@ function step.wake(ticket)
 end
 
 function step.update()
+    if noticeUntil and (now() >= noticeUntil or not guidance.enabled) then
+        noticeUntil, step.status = nil, nil
+    end
     if receipt then
         if receipt.run ~= G.GAME or receipt.profile ~= G.SETTINGS.profile or G.STAGE ~= G.STAGES.RUN then
             receipt, step.pending, step.status = nil, nil, nil
@@ -140,24 +151,6 @@ end
 function love.focus(value)
     focused, input = value, true
     if focus then return focus(value) end
-end
-
--- A short notice on the game canvas leaves the actual hand guidance intact.
--- Do not enqueue presentation events: even a toast can delay readiness.
-local draw = love.draw
-function love.draw()
-    draw()
-    if not (job or noticeUntil) or not guidance.enabled or not speed.visible() then return end
-    if noticeUntil and now() >= noticeUntil then noticeUntil, step.status = nil, nil; return end
-    local text = job and '单步执行  F10 停止' or step.status
-    local g, font = love.graphics, G.LANG.font.FONT
-    local w,h = g.getDimensions()
-    local scale = 28*math.min(w/1280,h/720)/font:getHeight()
-    local x,y = (w-font:getWidth(text)*scale)/2,h*.18
-    g.push('all'); g.origin(); g.setShader()
-    g.setColor(.06,.09,.10); g.print(text,font,x+1,y+2,0,scale)
-    g.setColor(1,.9,.5); g.print(text,font,x,y,0,scale)
-    g.pop()
 end
 
 return step

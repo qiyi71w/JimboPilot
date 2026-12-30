@@ -1,4 +1,5 @@
 local speed,guide = ...
+local step = JimboPilot.step
 local layout = assert(SMODS.load_file('layout.lua'))()
 local g,utf8 = love.graphics,require('utf8')
 local base,rim,slate = {0.065,0.09,0.10},{0.39,0.48,0.49},{0.18,0.25,0.28}
@@ -11,6 +12,7 @@ local fields = {'进度','计时','耗时','战绩','速度'}
 local starts=setmetatable({},{__mode='k'})
 local areas,used,hover,down = {},0
 local detailPage = 1
+local displayed,left,top,scale
 
 local function height() return full and 328 or 204 end
 local function shown(view,index) return layout.fields[view]:sub(index,index)=='1' end
@@ -32,9 +34,10 @@ local function area(id,x,y,w,h)
 end
 
 function panel.hit(x,y)
-    if not speed.visible() then return end
-    local l,t,s=position()
-    x,y=(x-l)/s,(y-t)/s
+    -- Several inputs can precede the next draw. Coordinates belong to the
+    -- controls the player saw, even after moving or collapsing the panel.
+    if not scale or not speed.visible() then return end
+    x,y=(x-left)/scale,(y-top)/scale
     for i=used,1,-1 do
         local a=areas[i]
         if x>=a.x and x<a.x+a.w and y>=a.y and y<a.y+a.h then return a.id end
@@ -61,7 +64,9 @@ function panel.press(id,x,y,held)
     elseif id=='restore' then hidden=false
     elseif id=='toggle' then guide.toggle()
     elseif id=='guide' then guide.toggleMarkers()
-    elseif id=='analyze' and speed.supported then guide.analyze()
+    elseif id=='analyze' and speed.supported and not step.pending then guide.analyze()
+    elseif id=='start' and full and not hidden and page=='controls' and displayed and displayed==guide.plan() then step.start()
+    elseif id=='stop' then step.stop()
     elseif id=='lock' then layout.locked=not layout.locked; layout.save()
     elseif id=='minus' then zoom(-1)
     elseif id=='plus' then zoom(1)
@@ -131,17 +136,27 @@ local function decision(plan,label)
     end
 end
 
+local function notice()
+    if step.status=='单步执行' then
+        return love.window.hasFocus() and '单步执行  F10 停止' or '单步暂停  F10 停止'
+    elseif step.status=='已停止' and guide.status~='已停止' then return '已停止，手动操作'
+    elseif step.pending then return '等待游戏确认，请勿重复提交' end
+end
+
 local function summary(plan,label)
     local view=full and 2 or 1
     local game=G.GAME
-    text('手动',13,52,36,16,grey,true)
+    local active=step.status=='单步执行'
+    text(active and '单步' or '手动',13,52,36,16,active and mint or grey,true)
     if shown(view,1) then text('底注 '..game.round_resets.ante..'  回合 '..game.round,52,52,85,16,grey) end
     if shown(view,2) then
         local seconds=math.floor(love.timer.getTime()-starts[game])
         text(('%02d:%02d'):format(math.floor(seconds/60),seconds%60),142,52,58,17)
     end
     decision(plan,label)
-    if guide.saveFailed or layout.failed then text('设置未保存',12,118,188,16,gold)
+    local message=notice()
+    if message then text(message,12,118,188,16,gold)
+    elseif guide.saveFailed or layout.failed then text('设置未保存',12,118,188,16,gold)
     elseif shown(view,4) then text('战绩   暂不可用',12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
@@ -154,10 +169,12 @@ local function summary(plan,label)
 end
 
 local function controls()
-    button('guide',guide.visible and '隐藏指引' or '显示指引',10,156,94)
-    button('analyze','重新分析',108,156,94,blue,not speed.supported)
-    button('hide','隐藏面板',10,188,94)
-    button('toggle','关闭助手',108,188,94)
+    button('guide',guide.visible and '隐藏指引' or '显示指引',10,156,66)
+    button('start','单步',80,156,52,blue,not displayed or not displayed.executor or step.pending or step.status=='单步执行')
+    button('analyze','重新分析',136,156,66,nil,not speed.supported or step.pending)
+    button('hide','隐藏面板',10,188,66)
+    button('stop','停止',80,188,52)
+    button('toggle','关闭助手',136,188,66)
     local active=speed.override or 'native'
     button('1','1×',10,220,50,active==1 and mint,not speed.supported)
     button('4','4×',64,220,50,active==4 and mint,not speed.supported)
@@ -242,12 +259,20 @@ end
 function panel.draw(plan,held)
     if not starts[G.GAME] then starts[G.GAME]=love.timer.getTime() end
     local label=not plan and guide.waitingLabel()
+    displayed=plan
     hover,down=panel.hit(love.mouse.getPosition()),held
     used=0
-    local x,y,s=position()
-    g.translate(x,y); g.scale(s)
+    left,top,scale=position()
+    g.translate(left,top); g.scale(scale)
     if not guide.enabled or hidden then
         button(guide.enabled and 'restore' or 'toggle',guide.enabled and '显示面板' or '开启助手',0,0,110,blue)
+        local message=guide.enabled and notice()
+        if message then
+            local top=guide.visible and -78 or -40
+            area('body',-86,top,192,32)
+            box(-86,top,192,32,well)
+            text(message,-82,top+16,184,16,gold)
+        end
         if guide.enabled and guide.visible then
             area('body',-86,-44,192,38)
             g.translate(-96,-108)
