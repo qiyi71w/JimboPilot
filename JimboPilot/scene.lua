@@ -38,13 +38,13 @@ local function cardView(card, shop, held)
 end
 
 scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed)
-scene.reorder = assert(SMODS.load_file('reorder.lua'))(cardView,revealed)
 
 -- Record only accepted cards, in the game's submission order. Neither a
 -- suggestion nor selection alone establishes a play. Never retain card refs
 -- in history: a concealed discard must stay unknown even after it returns.
 local observed, submissions, concealed
 function scene.track(log)
+    if not log then scene.reorder.reset() end
     if submissions ~= log then submissions, concealed = log, nil end
     if not concealed then return end
     for card,index in pairs(concealed) do
@@ -113,6 +113,7 @@ end
 -- Retire an observation even if the very same card is put back between frames.
 local remove = Card.remove_from_area
 function Card:remove_from_area(...)
+    scene.reorder.leave(self)
     if observed and observed.members[self] ~= nil then observed.expired = true end
     return remove(self,...)
 end
@@ -232,6 +233,8 @@ function scene.ready(phase)
     end
     return true
 end
+
+scene.reorder = assert(SMODS.load_file('reorder.lua'))(cardView,revealed,scene.ready)
 
 function scene.validate(point)
     if point.phase == 'blind' then return buttons(point) end

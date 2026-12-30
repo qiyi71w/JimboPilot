@@ -136,11 +136,14 @@ local function instrument(area,executor)
                 gate.placements=gate.placements+1
                 if gate.after==gate.placements then note('internal stop after'); step.stop() end
                 if gate.uncertain then
-                    -- The postcondition cannot be read when ranks disagree.
-                    self.cards[1].rank=nil
+                    gate.obscure=true
                     note('obscured rank')
                 end
             end
+        end
+        if gate.obscure then
+            self.cards[1].rank=nil
+            if suite=='Recover' then gate.obscure=false end
         end
     end
     local key,press,up=love.keypressed,Controller.L_cursor_press,love.mousereleased
@@ -305,6 +308,46 @@ local function visibility(area,a)
     shot('invalidated'); player(area.cards[2])
 end
 
+local function cashButton()
+    for _,box in ipairs(G.I.UIBOX) do
+        local e=box:get_UIE_by_ID('cash_out_button')
+        if e and e.config.button=='cash_out' then return e end
+    end
+    error('cash button unavailable')
+end
+
+local function stage(req,area,before)
+    local phase=suite:lower()
+    local cards=area.cards
+    local function settled(n)
+        wait('cycle '..n,function() return requests[n+1] and not step.pending and speed.ready() end)
+        local nextReq=requests[n+1]
+        local v=nextReq.view
+        assert(v.phase==phase and not v.areas.hand and v.areas.jokers.reorder)
+        assert(same(v.actions,req.view.actions) and v.dollars==req.view.dollars and #v.orders==2*n)
+        assert(not offer(req,2))
+        note('cycle result',n,ids(cards),gate.starts,gate.sends,v.dollars)
+        if n<3 then assert(offer(nextReq)) end
+        frames(12)
+    end
+    for i=1,2 do input('drag',cards[1],cards[3]); frames(12) end
+    settled(1); assert(gate.sends==0)
+    local middle=cards[2]
+    local old=hold(1)
+    input('key','F10'); frames(10)
+    assert(gate.sends==1 and guide.plan().card==middle and guide.plan().ready)
+    shot('takeover'); gate.release(old); gate.hold=nil
+    input('key','F9'); settled(2)
+    assert(gate.sends==2); gate.release(old)
+    input('key','F9'); settled(3)
+    assert(ids(cards)==before and gate.starts==3 and gate.sends==4 and gate.placements==4)
+    shot('restored')
+    input('click',suite=='Cash' and cashButton() or G.shop:get_UIE_by_ID('next_round_button'))
+    local nextPhase=suite=='Cash' and 'shop' or 'blind'
+    wait('next stage',function() return requests[#requests].view.phase==nextPhase and speed.ready() end)
+    gate.release(old); assert(gate.sends==4); shot('next')
+end
+
 -- Keep an actual old grant through a win, cash-out, shop and a second deal.
 -- Choose fixed positions only; look for returning identities after each draw.
 local function returned(req,area)
@@ -331,12 +374,7 @@ local function returned(req,area)
     gate.hold=nil
     input('click',G.buttons:get_UIE_by_ID('play_button'))
     phase('cash')
-    local cash
-    for _,box in ipairs(G.I.UIBOX) do
-        local e=box:get_UIE_by_ID('cash_out_button')
-        if e and e.config.button=='cash_out' then cash=e end
-    end
-    input('click',assert(cash)); phase('shop')
+    input('click',cashButton()); phase('shop')
     input('click',G.shop:get_UIE_by_ID('next_round_button')); phase('blind')
     input('click',G.blind_select_opts.big:get_UIE_by_ID('select_blind_button')); phase('hand')
     for i=0,4 do
@@ -357,6 +395,83 @@ local function returned(req,area)
         frames(12)
     end
 end
+local function missingRank(req,area,a,b)
+    local cards=area.cards
+    gate.uncertain=true
+    input('key','F9')
+    wait('pending',function() return step.pending end)
+    local landed=ids(cards)
+    assert(cards[#cards]==a and cards[1]==b and b.rank==nil)
+    shot('pending')
+    if suite=='Recover' then
+        wait('native recovery',function() return requests[2] and not step.pending and speed.ready() end)
+        assert(#requests[2].view.orders==1 and offer(requests[2]))
+        frames(18)
+        assert(guide.plan().card==b and guide.plan().ready)
+    else
+        frames(16); input('key','F9'); input('key','F10')
+        assert(step.pending and b.rank==nil and gate.obscure)
+        note('still obscured',b.ID,b.rank,step.pending)
+        if suite=='Replace' then
+            area:remove_card(b); area:emplace(b,'front')
+            gate.obscure=false
+        elseif suite=='Changed' then
+            -- Move away and back with real window events. The restored row
+            -- cannot be credited to a dispatch whose continuity was broken.
+            gate.obscure=false
+            cards[1],cards[2]=cards[2],cards[1]
+            area:set_ranks(); area:align_cards(); frames(12)
+            input('drag',b,cards[1])
+        end
+        frames(10)
+        assert(step.pending and guide.status=='结果待确认' and not requests[2])
+        shot('unconfirmed')
+    end
+    note('rank evidence',ids(cards),b.rank,step.pending,gate.starts,gate.sends,#requests)
+    assert(ids(cards)==landed and gate.sends==1 and gate.starts==1 and not offer(req,2))
+    if suite~='Pending' then
+        for i,c in ipairs(cards) do assert(c.rank==i and c.area==area) end
+    else assert(b.rank==nil) end
+    player(b)
+end
+
+local function silent(req,area,a,b)
+    local cards=area.cards
+    assert(not req.view.orders)
+    if suite=='Select' then
+        local before=ids(cards)
+        input('click',a); frames(8)
+        assert(a.highlighted and not offer(req))
+        local selected=requests[#requests]
+        assert(selected~=req and selected.view.areas[name].cards[1].selected and offer(selected))
+        local plan=guide.plan()
+        assert(plan and plan.card==a and plan.ready)
+        instrument(area,plan.executor)
+        frames(24); shot('selected')
+        assert(ids(cards)==before and gate.sends==0 and not offer(req,2))
+        local old=hold(0)
+        input('click',a); frames(12); gate.release(old)
+        assert(not a.highlighted and guide.plan()==plan and plan.card==a and gate.sends==0)
+        gate.hold=nil
+        input('key','F9')
+        wait('fresh authorization',function() return cards[#cards]==b and not step.pending and speed.ready() end)
+        assert(gate.starts==2 and gate.sends==2 and cards[#cards-1]==a)
+        gate.release(old); player(cards[1]); return
+    end
+    input('drag',a,cards[#cards]); frames(12)
+    local one=requests[#requests]
+    assert(one~=req and cards[#cards]==a and cards[1]==b and not offer(req))
+    assert(#one.view.orders==1 and one.view.orders[1].order[#cards]==1)
+    input('drag',b,cards[#cards]); frames(12)
+    local two=requests[#requests]
+    note('silent',ids(cards),#requests,#two.view.orders)
+    assert(cards[#cards-1]==a and cards[#cards]==b and #two.view.orders==2 and not offer(one))
+    assert(same(two.view,fresh().view))
+    area:remove_card(a); area:emplace(a,'front')
+    frames(12); assert(same(fresh().view.orders,two.view.orders))
+    player(b)
+end
+
 local function run()
     wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
     G.FPS_CAP=fps
@@ -365,8 +480,11 @@ local function run()
     note('window',love.graphics.getDimensions())
     G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
     wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
-    if suite=='Return' then
+    local later=suite=='Cash' or suite=='Shop'
+    if suite=='Return' or later then
         G.GAME.dollars=40; level_up_hand(nil,'High Card',true,99)
+    end
+    if suite=='Return' then
         add_joker('j_juggler',nil,true); add_joker('j_joker',nil,true)
     elseif name=='jokers' then
         for _,k in ipairs({'j_joker','j_joker','j_half'}) do add_joker(k,nil,true) end
@@ -378,6 +496,17 @@ local function run()
         wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
     end
     frames(12)
+    if later then
+        input('click',G.hand.cards[1])
+        input('click',G.buttons:get_UIE_by_ID('play_button'))
+        wait('cash',function() return G.STATE==G.STATES.ROUND_EVAL and speed.ready() end)
+        frames(12)
+        if suite=='Shop' then
+            input('click',cashButton())
+            wait('shop',function() return G.STATE==G.STATES.SHOP and speed.ready() end)
+            frames(12)
+        end
+    end
     local area=G[name]
     local cards=area.cards
     local a,b,n=cards[1],cards[2],#cards
@@ -388,6 +517,7 @@ local function run()
     guide.setSource(source)
     wait('initial',function() return requests[1] end)
     local req=requests[1]
+    if suite=='Select' or suite=='Silent' then return silent(req,area,a,b) end
     if suite=='Return' then return returned(req,area) end
     if suite=='View' then return visibility(area,a) end
     assert(offer(req) and req.view.areas[name].reorder)
@@ -399,14 +529,10 @@ local function run()
     note('start',before,a.ID,b.ID,rate,fps)
     shot('first'); frames(10)
     assert(ids(cards)==before and gate.sends==0)
+    if later then return stage(req,area,before) end
     if suite=='Guard' then return guards(req,plan,area,a,b) end
-    if suite=='Pending' then
-        gate.uncertain=true
-        input('key','F9')
-        wait('pending',function() return step.pending end)
-        frames(16); input('key','F9'); input('key','F10')
-        assert(step.pending and guide.status=='结果待确认' and gate.sends==1 and gate.starts==1 and not offer(req,2))
-        shot('pending'); player(cards[1]); return
+    if suite=='Pending' or suite=='Recover' or suite=='Replace' or suite=='Changed' then
+        return missingRank(req,area,a,b)
     end
     if suite=='Race' then
         race(req,plan,area,a,b)

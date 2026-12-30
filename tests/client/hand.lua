@@ -204,6 +204,10 @@ elseif mode=='HT' then
     check('original',plan,1,0,button)
     click(a)
     local fresh=analyze()
+    assert(not twins.view.orders and #fresh.view.orders==1)
+    local swap=fresh.view.orders[1]
+    assert(swap.area=='hand' and swap.round==twins.view.round and same(swap.order,{2,1,3,4,5,6,7,8}))
+    twins.view.orders=fresh.view.orders
     assert(same(fresh.view,twins.view) and send(fresh,'play',{1}))
     assert(pilot.plan().pick==b)
     n=#requests

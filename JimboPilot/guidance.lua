@@ -18,6 +18,7 @@ end
 
 local function current()
     return point and run == currentRun() and profile == G.SETTINGS.profile and scene.current(point)
+        and (action or not scene.reorder.selectionChanged(point))
 end
 
 local function retire()
@@ -80,7 +81,7 @@ local function receive(token, result)
     if type(a) ~= 'table' then return clear('建议不可用') end
     point.reorder = nil
     if a.kind == 'reorder' then
-        action = scene.reorder.bind(point,a,history)
+        action = scene.reorder.bind(point,a)
         if not action then return clear('建议不可用') end
     elseif point.phase == 'hand' then
         action = scene.hand.bind(point,a)
@@ -195,6 +196,7 @@ function guidance.update()
     if not run or not guidance.enabled then return end
     if not speed.supported then return clear(speed.reason) end
     scene.track(history.submissions)
+    scene.reorder.observe(history,scene.phase())
     if JimboPilot.step.pending then guidance.status = '结果待确认'; return end
     if not source then guidance.status = '未连接建议源'; return end
     if point and (not current() or (point.started and request and not action)) then retire() end

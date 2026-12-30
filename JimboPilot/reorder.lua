@@ -1,4 +1,4 @@
-local cardView, revealed = ...
+local cardView, revealed, ready = ...
 local reorder, executor = {}, {}
 local labels = {hand='移动手牌',jokers='移动小丑牌'}
 
@@ -77,7 +77,7 @@ end
 
 -- Resolve every source against the request, never against a later occupant.
 -- Destinations are ranks after each successive insertion.
-function reorder.bind(point,a,history)
+function reorder.bind(point,a)
     local name, moves = a.area, a.moves
     local list = labels[name] and point.areas[name]
     if not list or not list.reorder or type(moves)~='table' or #moves==0 or #moves>#list then return end
@@ -98,7 +98,7 @@ function reorder.bind(point,a,history)
     local slots = {}
     for i,card in ipairs(list) do slots[card]=i end
     local action = {kind='reorder',label=labels[name],name=name,list=list,slots=slots,steps=steps,
-        index=1,executor=executor,history=history,round=point.round,areas=point.areas}
+        index=1,executor=executor,areas=point.areas}
     point.reorder = action
     return action
 end
@@ -116,21 +116,65 @@ function reorder.current(point,area)
     return true
 end
 
--- A settled permutation records only relative positions, never native IDs or
--- concealed faces. A wobble mid-drag is not an accepted move.
-local function record(a)
-    local cards, previous = a.list.area.cards, a.previous or a.list
-    for i,card in ipairs(cards) do
-        if previous[i]~=card then
-            local order = {}
-            for j,c in ipairs(cards) do order[j]=a.slots[c] end
-            local history = a.history
-            history.orders = history.orders or {}
-            history.orders[#history.orders+1] = {area=a.name,round=a.round,order=order}
-            a.previous = {unpack(cards)}
-            return
+-- Before a suggestion arrives, changing a selection supersedes the request.
+-- A bound suggestion instead follows its objects through manual interaction.
+function reorder.selectionChanged(point)
+    if not point.orderFaces then return false end
+    for card,face in pairs(point.orderFaces) do
+        if face.selected~=not not card.highlighted then return true end
+    end
+    return false
+end
+
+-- Keep positions relative to the first settled row with this membership,
+-- independent of requests, revisions and grants. Never serialize the keys.
+local rows = {}
+local departures = {hand=0,jokers=0}
+function reorder.leave(card)
+    for name in pairs(labels) do
+        if card.area and card.area==G[name] then
+            rows[name]=nil
+            departures[name]=departures[name]+1
         end
     end
+end
+
+function reorder.reset()
+    rows.hand, rows.jokers = nil, nil
+end
+
+local function observeRow(history,phase,name,area)
+    local cards = area and area.cards
+    if not cards or #cards<2 or area.REMOVED then rows[name]=nil; return end
+    local row = rows[name]
+    if row and (area~=row.area or #row~=#cards or row.phase~=phase or row.round~=G.GAME.round) then row=nil end
+    local changed = false
+    for i,c in ipairs(cards) do
+        if c.area~=area or c.REMOVED or c.rank~=i then return end
+        if row and not row.slots[c] then row=nil end
+        if row and row[i]~=c then changed=true end
+    end
+    if row and not changed then return end
+    if not ready(phase) or not area.states.visible then return end
+    for _,c in ipairs(cards) do if c.states.drag.is or not c.states.visible then return end end
+    if not row then
+        row = {area=area,phase=phase,round=G.GAME.round,slots={}}
+        for i,c in ipairs(cards) do row.slots[c]=i end
+        rows[name]=row
+    else
+        local order = {}
+        for i,c in ipairs(cards) do order[i]=row.slots[c] end
+        history.orders = history.orders or {}
+        history.orders[#history.orders+1] = {area=name,round=row.round,order=order}
+    end
+    for i,c in ipairs(cards) do row[i]=c end
+end
+
+function reorder.observe(history,phase)
+    if not phase then reorder.reset(); return end
+    if G.CONTROLLER.dragging.target then return end
+    observeRow(history,phase,'jokers',G.jokers)
+    observeRow(history,phase,'hand',(phase=='hand' or phase=='pack') and G.hand)
 end
 
 function reorder.refresh(a,ready)
@@ -138,7 +182,6 @@ function reorder.refresh(a,ready)
     local cards = a.list.area.cards
     if not ready or not available(a.list) then return end
     for i,c in ipairs(cards) do if c.rank~=i then return end end
-    record(a)
     local nextMove = a.steps[a.index]
     while nextMove and cards[nextMove.to]==nextMove.card do
         a.index = a.index+1
@@ -160,12 +203,16 @@ function executor.begin(a)
     return {selected=selected,order={unpack(a.list.area.cards)}}
 end
 
-local function placed(order,area)
+-- Only a missing rank can be supplied by a later native alignment. A
+-- conflicting order, identity or rank breaks continuity permanently.
+local function placement(order,area)
     if area.REMOVED or not area.cards or #area.cards~=#order then return false end
+    local complete = true
     for i,c in ipairs(order) do
-        if c.REMOVED or c.area~=area or area.cards[i]~=c or c.rank~=i then return false end
+        if c.REMOVED or c.area~=area or area.cards[i]~=c then return false end
+        if c.rank==nil then complete=nil elseif c.rank~=i then return false end
     end
-    return true
+    return complete
 end
 
 function executor.matches(state,a)
@@ -182,28 +229,31 @@ function executor.matches(state,a)
             for j=1,i-1 do if highlighted[j]==c then return false end end
         end
     end
-    return placed(state.order,a.list.area)
+    return placement(state.order,a.list.area)
 end
 
 function executor.send(state,a)
-    local area = a.list.area
-    move(state.order,a.from,a.to)
+    local area, name, order = a.list.area, a.name, state.order
+    local generation, phase, round = departures[name], G.STATE, G.GAME.round
+    move(order,a.from,a.to)
     move(area.cards,a.from,a.to)
     area:set_ranks()
     area:align_cards()
-    local accepted = placed(state.order,area)
-    if accepted then
-        record(a)
-        -- Consume this landing synchronously. A takeover may move this card
-        -- again before the next update; never send it back to the old slot.
-        if a.index<#a.steps then
-            a.index, a.ready = a.index+1, false
-            return
-        end
+    local landed = placement(order,area)
+    if landed and a.index<#a.steps and departures[name]==generation then
+        a.index, a.ready = a.index+1, false
+        return
     end
-    -- A different order after native alignment is not grounds for a retry.
+    -- Returning a receipt also ends a multi-step grant when evidence is
+    -- incomplete. Rechecking it can never resume or repeat the movement.
     return function()
-        return accepted and G[a.name]==area and placed(state.order,area)
+        if landed==false or G[name]~=area or departures[name]~=generation or G.STATE~=phase
+            or G.GAME.round~=round or G.CONTROLLER.dragging.target then
+            landed=false
+            return false
+        end
+        landed=placement(order,area)
+        return landed
     end
 end
 

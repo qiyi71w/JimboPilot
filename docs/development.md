@@ -128,7 +128,9 @@ run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" X-X-24
 {kind='reorder', area='hand', moves={{card=1,to=8}, {card=2,to=8}}}
 ```
 
-八张手牌中，先把原第一张移到末位，再把原第二张移到末位。第二步移动的是此时的第一张。空列表、重复对象、非连续数组、越界或无需移动的步骤会使整条建议失效。`plan()` 在 `ready` 时给出本步真实对象 `card`、当前位置 `from` 和落位 `to`。手动拖动按实际顺序更新，授权期间则只认可本步预期的次序变化。`orders` 只记重排指引期间已落位的变化；每条记录包含区域 `area`、回合 `round` 和相对该条建议初始顺序的下标数组 `order`。使用说明见[移动手牌和小丑牌](features/reorder.md)。
+八张手牌中，先把原第一张移到末位，再把原第二张移到末位。第二步移动的是此时的第一张。空列表、重复对象、非连续数组、越界或无需移动的步骤会使整条建议失效。`plan()` 在 `ready` 时给出本步真实对象 `card`、当前位置 `from` 和落位 `to`。手动拖动按实际顺序更新，授权期间则只认可本步预期的次序变化。使用说明见[移动手牌和小丑牌](features/reorder.md)。
+
+`orders` 记录已观察到的稳定换位，包括建议返回前的手动拖动。每条记录包含区域 `area`、回合 `round` 和下标数组 `order`。下标从 1 开始，以当前阶段、当前回合中这组牌第一次落稳时的顺序为准。重新分析不改变基准。换区或增减牌后重新建立基准，不把成员更替记成换位。
 
 按上文准备独立客户端与 `run` 函数。`O` 由 `tests/client/reorder.lua` 驱动；`H`、`J` 分别表示手牌、小丑牌。默认种子、普通白注、独立启动。用例中的同面牌、持有的小丑牌和高等级高牌是测试起点。窗口操作与客户端内的竞争条件注入分别记录。
 
@@ -137,12 +139,19 @@ run O-HM1-24 O-HA1-24 O-JM1-24 O-JA1-24
 run O-HCut1-24 O-JCut1-24 O-HGuard1-24 O-JGuard1-24
 run O-HView1-24 O-JView1-24 O-HPending1-24 O-JPending1-24
 run O-HReturn4-24 O-JBlind1-24
+run O-JCash4-24 O-JShop4-24
+run O-HSelect1-24 O-JSelect1-24 O-HSilent1-24 O-JSilent1-24
+run O-HRecover1-24 O-JRecover1-24 O-HChanged1-24 O-JChanged1-24
+run O-HReplace1-24 O-JReplace1-24
 for sample in 1-24 4-24 4-12; do
     run O-HRace"$sample" O-JRace"$sample" O-HRace"$sample" O-JRace"$sample"
 done
 ```
 
 - `M` 通过窗口拖动，`A` 按一次 F9。核对 `evidence/timing` 中的两次实际落位、最终全序、资源与下一次手选，并比较同一区域两次运行的 `request1.json` 和 `request2.json`。`Cut` 在首次落位后由玩家拖动第二张，检查原移动保留、后续派发取消、指引从新位置继续。
-- `Guard` 在授权后交换同面牌，让原对象离区并在同一帧回到原槽，再改变选择。旧授权每次都应被挡住，最后一次新授权才能移动。`View` 成对比较背面牌的可见输入，翻面后检查非法下标、区域、临时不可见和牌面或售价变化。`Pending` 在原生对齐时使位置证据不足，检查结果待确认、无重试、手动操作仍有效。
+- `Select` 在回包前点击牌，核对新请求的选择、旧回包拒收、手动指引和重新授权。`Silent` 不返回建议，窗口连拖两次，比较 `request1.json`、`request3.json` 与 `M`、`A` 的起止请求。重新分析和离区重现都不能新增换位。
+- `Guard` 在授权后交换同面牌，让原对象离区并在同一帧回到原槽，再改变选择。旧授权每次都应被挡住，最后一次新授权才能移动。`View` 成对比较背面牌的可见输入，翻面后检查非法下标、区域、临时不可见和牌面或售价变化。
+- `Recover` 只在第一次落位的同步核对时遮去一个位置编号，等游戏自行恢复后检查新建议、无续做。`Pending` 持续遮去编号；`Changed` 在缺证后换位再手动拖回；`Replace` 让同一对象离区再回到原位。后三者都应保持待确认，未重试，玩家仍能操作。
 - `Return` 窗口出牌、收款、离店、再选盲，按固定位置弃牌至原对象重现，释放旧任务并再次手选。`Blind` 在选盲画面移动小丑牌，保留原有选择和跳过操作。
+- `Cash` 和 `Shop` 在收款与商店画面各做三轮小丑换位：手拖两次、首步后停止再授权、一次授权移两次。核对最终回到原序、六次落位记录和余额，再通过窗口收款或离店。
 - `Race` 使用 640×360，其余使用 960×540。检查窗口 F10 同帧撤权与旧任务释放、重复授权、最后复核后内部停止、临时锁、首次及末次落位后内部停止。用 `start` 至 `final` 帧数差除以实秒差核对实际帧率。`result` 为 `ok` 后还要看 `timing` 与隔离档案下的 `first`、`second`、`details`、`hidden`、`takeover`、`left`、`pending`、`player` 等截图，核对实际方向、位置、状态和窗口命中。
