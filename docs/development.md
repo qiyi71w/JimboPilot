@@ -15,7 +15,9 @@
 每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与模型输入版本独立；`revision` 为从 1 开始递增的正整数。`action` 省略表示暂无建议。其他阶段会发送可见局面；以下动作可以显示指引：
 
 - 选盲：`{kind='select' 或 'skip', blind='Small'、'Big' 或 'Boss'}`，必须匹配局面中的 `blind` 和 `actions`。
-- 手牌：例如 `{kind='discard', cards={2,4}}`。`play`、`discard` 必须出现在 `actions` 中。`cards` 是本次请求 `areas.hand.cards` 中从 1 起算的下标，至少一个，不能重复，张数上限分别见 `playLimit`、`discardLimit`。`forced` 表示必须保留的选择。`submissions` 只记录实际观察到的出牌和弃牌，按提交顺序列出动作、回合和公开牌面。背面弃牌保持未知，背面出牌只有在出牌区实际翻开后才补上牌面。
+- 手牌：例如 `{kind='discard', cards={2,4}}`。`play`、`discard` 必须出现在 `actions` 中。`cards` 是本次请求 `areas.hand.cards` 中从 1 起算的下标，至少一个，不能重复，张数上限分别见 `playLimit`、`discardLimit`。`forced` 表示必须保留的选择。
+
+`submissions` 按顺序记录本次观察到的出牌、弃牌和库存消耗牌使用。商店交易另记在 `transactions`，开包和包内选择另记在 `packs`。背面弃牌保持未知，背面出牌只有在出牌区实际翻开后才补上牌面。
 
 每份手牌请求都从当前对局读取 `activeBlind.key` 和 `activeBlind.disabled`，分别表示公开的盲注规则和该规则是否已停用。继续游戏时也能读取，不能仅从 `blind='Boss'` 或上次选盲推断。规则或停用状态变化会使原建议失效。`actions` 表示可操作性，能出牌不保证该手能计分。
 
