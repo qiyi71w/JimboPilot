@@ -198,6 +198,28 @@ local function invalid()
     assert(not speed.request(nil) and override==speed.override and waiting==speed.pending)
 end
 local callbackAt, stalled, restart
+local menuStage = 'playing'
+local function victoryMenu(dt)
+    if not G.GAME.win_notified or G.STATE~=G.STATES.ROUND_EVAL then return end
+    local overlay,controller=G.OVERLAY_MENU,G.CONTROLLER
+    if menuStage=='playing' then
+        assert(not overlay and not G.SETTINGS.paused and speed.current()==4)
+        note('before-menu',speed.current())
+        controller:key_press_update('escape',dt)
+        menuStage='paused'
+    elseif menuStage=='paused' then
+        assert(overlay and G.SETTINGS.paused and not overlay.config.no_esc and speed.current()==4)
+        if not controller.locked and not controller.lock_input and not controller.locks.frame then
+            note('ordinary-menu',speed.current(),overlay.config.no_esc)
+            controller:key_press_update('escape',dt)
+            assert(not G.SETTINGS.paused and not G.OVERLAY_MENU and speed.current()==4)
+            note('resumed',speed.current())
+            menuStage='resumed'
+        end
+    elseif not overlay then
+        assert(speed.current()==4)
+    end
+end
 local function verifySwitch()
     local want
     if mode=='X' and index==2 and G.STATE==G.STATES.DRAW_TO_HAND then want=4
@@ -254,6 +276,7 @@ local function step(dt)
     if now()-issued>80 then return finish('timeout '..index..' '..tostring(last)..' '..tostring(state())..' '..obs.pending()) end
     if frame%fps==0 then note('watch',index,last,state(),G.CONTROLLER.locked,G.CONTROLLER.lock_input,G.GAME.STOP_USE,G.STATE_COMPLETE,obs.pending()) end
     if mode=='X' or mode=='Q' then verifySwitch() end
+    if mode=='E' then victoryMenu(dt) end
     if index>0 and not ready then
         note('frame',index,love.timer.getDelta(),dt,G.SPEEDFACTOR)
         if mode=='1' or mode=='4' then
@@ -291,6 +314,10 @@ local function step(dt)
         end
         if not path[index+1] then
             if route=='T' then assert(stalled and callbackAt) end
+            if mode=='E' then
+                assert(menuStage=='resumed' and G.OVERLAY_MENU.config.no_esc and G.GAME.won)
+                note('victory',speed.current(),G.OVERLAY_MENU.config.no_esc)
+            end
             if speed and (last=='win' or last=='lose') then assert(not speed.override and not speed.pending) end
             if mode=='Q' then assert(changed==7) end
             if mode~='X' then return finish() end

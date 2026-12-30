@@ -87,8 +87,12 @@ function speed.update()
         -- win_notified precedes the actual victory overlay. Keep the clock
         -- through the remaining scoring events and release at the paused result.
         speed.pending = nil
-        if G.OVERLAY_MENU and G.SETTINGS.paused and not G.CONTROLLER.locked and not G.CONTROLLER.lock_input
-            and (G.STATE == G.STATES.GAME_OVER or G.STATE == G.STATES.ROUND_EVAL) then apply(nil) end
+        local overlay, controller = G.OVERLAY_MENU, G.CONTROLLER
+        if speed.override and overlay and overlay.config.no_esc and G.SETTINGS.paused
+            and not controller.locked and not controller.lock_input
+            and not controller.locks.frame and not controller.locks.frame_set
+            and (G.STATE == G.STATES.GAME_OVER or G.STATE == G.STATES.ROUND_EVAL and current.win_notified)
+            and overlay:get_UIE_by_ID('jimbo_spot') then apply(nil) end
     elseif speed.pending and ready() then
         apply(speed.pending)
     end
