@@ -119,3 +119,30 @@ run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" X-X-24
 - E：胜利已确定但结果浮层尚未打开时，用游戏的 Escape 回调打开和退出普通菜单。检查 `timing` 中暂停、恢复仍为 4×，实际胜利后才恢复原速。
 - V：比较器负对照。第 8 步仅在查询可用目标期间禁用第一张兑换券，余额、价格和库存保持不变。对比同版 M 原生轨迹应退出 1，首差是 `boundary|8|cash` 少了 `redeem1`。其他可用性按区域和槽位与对应 `area`、`card` 身份记录一起核对；出牌、弃牌可选择与当前能否提交分开记录。
 - X：原值 2×，窗口切档与恢复；在补牌和计分中登记、取消，检查非法请求。重开后再带着覆盖保存并退出。`X_RUN` 选择该次隔离运行名。重启复查原值；重开全轨迹和设置恢复分别判断。
+
+## 手牌和小丑牌重排
+
+当 `actions` 包含 `reorder` 时，只能选择 `areas.hand.reorder` 或 `areas.jokers.reorder` 为 `true` 的区域。一次建议只重排一个区域。`moves` 按执行顺序列出移动，每张牌在列表中最多出现一次。`card` 是**本次请求发出时**的下标，`to` 是**这次移动后**的落位，两者均从 1 开始。例如：
+
+```lua
+{kind='reorder', area='hand', moves={{card=1,to=8}, {card=2,to=8}}}
+```
+
+八张手牌中，先把原第一张移到末位，再把原第二张移到末位。第二步移动的是此时的第一张。空列表、重复对象、非连续数组、越界或无需移动的步骤会使整条建议失效。`plan()` 在 `ready` 时给出本步真实对象 `card`、当前位置 `from` 和落位 `to`。手动拖动按实际顺序更新，授权期间则只认可本步预期的次序变化。`orders` 只记重排指引期间已落位的变化；每条记录包含区域 `area`、回合 `round` 和相对该条建议初始顺序的下标数组 `order`。使用说明见[移动手牌和小丑牌](features/reorder.md)。
+
+按上文准备独立客户端与 `run` 函数。`O` 由 `tests/client/reorder.lua` 驱动；`H`、`J` 分别表示手牌、小丑牌。默认种子、普通白注、独立启动。用例中的同面牌、持有的小丑牌和高等级高牌是测试起点。窗口操作与客户端内的竞争条件注入分别记录。
+
+```sh
+run O-HM1-24 O-HA1-24 O-JM1-24 O-JA1-24
+run O-HCut1-24 O-JCut1-24 O-HGuard1-24 O-JGuard1-24
+run O-HView1-24 O-JView1-24 O-HPending1-24 O-JPending1-24
+run O-HReturn4-24 O-JBlind1-24
+for sample in 1-24 4-24 4-12; do
+    run O-HRace"$sample" O-JRace"$sample" O-HRace"$sample" O-JRace"$sample"
+done
+```
+
+- `M` 通过窗口拖动，`A` 按一次 F9。核对 `evidence/timing` 中的两次实际落位、最终全序、资源与下一次手选，并比较同一区域两次运行的 `request1.json` 和 `request2.json`。`Cut` 在首次落位后由玩家拖动第二张，检查原移动保留、后续派发取消、指引从新位置继续。
+- `Guard` 在授权后交换同面牌，让原对象离区并在同一帧回到原槽，再改变选择。旧授权每次都应被挡住，最后一次新授权才能移动。`View` 成对比较背面牌的可见输入，翻面后检查非法下标、区域、临时不可见和牌面或售价变化。`Pending` 在原生对齐时使位置证据不足，检查结果待确认、无重试、手动操作仍有效。
+- `Return` 窗口出牌、收款、离店、再选盲，按固定位置弃牌至原对象重现，释放旧任务并再次手选。`Blind` 在选盲画面移动小丑牌，保留原有选择和跳过操作。
+- `Race` 使用 640×360，其余使用 960×540。检查窗口 F10 同帧撤权与旧任务释放、重复授权、最后复核后内部停止、临时锁、首次及末次落位后内部停止。用 `start` 至 `final` 帧数差除以实秒差核对实际帧率。`result` 为 `ok` 后还要看 `timing` 与隔离档案下的 `first`、`second`、`details`、`hidden`、`takeover`、`left`、`pending`、`player` 等截图，核对实际方向、位置、状态和窗口命中。

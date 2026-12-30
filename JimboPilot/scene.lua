@@ -38,6 +38,7 @@ local function cardView(card, shop, held)
 end
 
 scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed)
+scene.reorder = assert(SMODS.load_file('reorder.lua'))(cardView,revealed)
 
 -- Record only accepted cards, in the game's submission order. Neither a
 -- suggestion nor selection alone establishes a play. Never retain card refs
@@ -191,6 +192,7 @@ function scene.capture(phase)
         end
     end
     if phase == 'hand' then scene.hand.capture(point) end
+    scene.reorder.capture(point)
     observed = point
     return point
 end
@@ -206,7 +208,10 @@ function scene.current(point)
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
         if name == 'hand' and point.faces then
             if not scene.hand.current(point,area) then return false end
-        else
+        end
+        if point.reorder and point.reorder.name == name then
+            if not scene.reorder.current(point,area) then return false end
+        elseif name ~= 'hand' or not point.faces or point.reorder then
             for i,card in ipairs(list) do
                 if area.cards[i] ~= card or card.area ~= area or point.members[card] ~= revealed(card) then return false end
             end
@@ -286,6 +291,7 @@ function scene.view(point,history)
     elseif point.phase == 'pack' then
         view.actions, view.choices = {'pick','pass'}, g.pack_choices
     end
+    scene.reorder.view(point,view,history)
     return view
 end
 

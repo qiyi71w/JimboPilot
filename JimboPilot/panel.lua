@@ -112,6 +112,11 @@ local function decision(plan,label)
             local waiting=status=='等待就绪' or status=='等待建议'
             text(status,16,83,180,17,waiting and grey or gold)
         end
+    elseif plan.kind=='reorder' then
+        text(plan.label,16,83,70,17,paper,true)
+        local prompt=plan.ready and (plan.from..(plan.from<plan.to and ' 右移至 ' or ' 左移至 ')..plan.to) or '等待就绪'
+        text(prompt,87,83,75,16,plan.ready and grey or gold)
+        text(plan.index..'/'..#plan.steps,164,83,32,16)
     elseif not plan.targets then
         text(plan.label,16,83,180,19,paper,true)
     else
@@ -202,6 +207,10 @@ local pages=setmetatable({},{__mode='k'})
 local function details(plan)
     local d=plan and plan.details
     if not d then
+        if plan and plan.kind=='reorder' then
+            text(plan.ready and ('第 '..plan.from..' 位拖到第 '..plan.to..' 位') or '等待就绪',12,197,188,17)
+            return
+        end
         local step=plan and (not plan.ready and '等待就绪' or plan.cancel and '取消红叉标出的牌'
             or plan.pick and '选择金框标出的牌' or plan.targets and '点击'..plan.label..'按钮' or '点击金框中的按钮')
         if step then text(step,12,197,188,17) end

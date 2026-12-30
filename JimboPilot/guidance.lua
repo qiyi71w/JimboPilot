@@ -6,6 +6,7 @@ local source, run, profile, history, point, request, action, expired
 local function clear(status)
     if action then JimboPilot.step.cancel() end
     request, action = nil, nil
+    if point then point.reorder = nil end
     guidance.status, guidance.elapsed = status, nil
     return false
 end
@@ -20,7 +21,8 @@ local function current()
 end
 
 local function retire()
-    expired = action and point.phase=='hand' and not point.submitted and run==currentRun() and scene.phase()=='hand'
+    expired = action and (point.phase=='hand' or action.kind=='reorder') and not point.submitted
+        and run==currentRun() and scene.phase()==point.phase
     scene.release()
     point = nil
     return clear(expired and '指引已失效' or '等待就绪')
@@ -76,7 +78,11 @@ local function receive(token, result)
     local a = result.action
     if a == nil then return clear('暂无建议') end
     if type(a) ~= 'table' then return clear('建议不可用') end
-    if point.phase == 'hand' then
+    point.reorder = nil
+    if a.kind == 'reorder' then
+        action = scene.reorder.bind(point,a,history)
+        if not action then return clear('建议不可用') end
+    elseif point.phase == 'hand' then
         action = scene.hand.bind(point,a)
         if not action then return clear('建议不可用') end
     elseif point.phase == 'blind' and a.blind == point.blind and (a.kind=='select' or a.kind=='skip') and point[a.kind] then
@@ -123,6 +129,17 @@ end
 
 local function check()
     local ready = not not scene.ready(point.phase)
+    if action and action.kind == 'reorder' then
+        local reason = scene.validate(point)
+        if reason then clear(reason); return end
+        if scene.reorder.refresh(action,ready) then
+            point.submitted = true
+            clear('已到位')
+            return
+        end
+        guidance.status = action.ready and action.label or '等待就绪'
+        return action
+    end
     if action and point.phase == 'hand' then
         local reason = scene.hand.refresh(action,ready)
         if reason then clear(reason); return end

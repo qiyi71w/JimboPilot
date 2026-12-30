@@ -166,7 +166,7 @@ elseif mode=='HF' then
     G.GAME.current_round.discards_left=0
     assert(not send(fresh,'play',{2},2) and not pilot.plan())
     local depleted=nextRequest(before,'hand')
-    assert(same(depleted.view.actions,{'play'}) and not send(depleted,'discard',{1}))
+    assert(same(depleted.view.actions,{'play','reorder'}) and not send(depleted,'discard',{1}))
     shot('depleted')
     click(G.hand.cards[1])
 elseif mode=='HT' then

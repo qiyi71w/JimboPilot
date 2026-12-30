@@ -19,7 +19,7 @@ local function project(node)
     return x,y,w,w*node.VT.h/node.VT.w,math.atan2(ay-y,ax-x)
 end
 
-local function mark(node,scale,color,neighbor)
+local function mark(node,scale,color,neighbor,move)
     if node.REMOVED or not node.states.visible or node.VT.w<=0 then return end
     local x,y,w,h,r = project(node)
     w,h = w+5*scale,h+5*scale
@@ -36,8 +36,21 @@ local function mark(node,scale,color,neighbor)
     g.setColor(color); g.setLineWidth((color==mint and 2 or 3)*scale)
     g.rectangle('line',-w/2,-h/2,w,h,7*scale)
     g.pop()
-    g.push(); g.translate(x,y-h/2-13*scale); g.scale(scale)
-    if color==gold then
+    local above = y-h/2-13*scale
+    g.push(); g.translate(x,move and above<11*scale and y+h/2+13*scale or above); g.scale(scale)
+    if move and color==gold then
+        box(-11,-10,22,20,base)
+        if move.from>move.to then g.scale(-1,1) end
+        g.setColor(gold); g.setLineWidth(3); g.setLineJoin('bevel')
+        g.line(-7,0,6,0); g.line(0,-6,6,0,0,6)
+    elseif move then
+        local font = G.LANG.font.FONT
+        local label = '第 '..move.to..' 位'
+        local k = 18/font:getHeight()
+        local width = font:getWidth(label)*k
+        box(-width/2-6,-11,width+12,22,base)
+        g.setColor(mint); g.print(label,font,-width/2,-9,0,k,k)
+    elseif color==gold then
         g.setColor(base); g.polygon('fill',-11,-6,11,-6,0,6)
         g.setColor(color); g.polygon('fill',-7,-4,7,-4,0,3)
     else
@@ -50,6 +63,14 @@ local function mark(node,scale,color,neighbor)
 end
 
 local function markers(plan,scale)
+    if plan.kind=='reorder' then
+        if plan.ready then
+            local cards=plan.list.area.cards
+            mark(plan.card,scale,gold,cards[plan.from+1],plan)
+            mark(cards[plan.to],scale,mint,cards[plan.to+1],plan)
+        end
+        return
+    end
     if plan.targets then
         for i,card in ipairs(G.hand.cards) do
             local color = colors[plan.marks[card]]
