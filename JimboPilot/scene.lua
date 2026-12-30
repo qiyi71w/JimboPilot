@@ -151,6 +151,13 @@ function scene.view(point,history)
     local view = {phase=point.phase, blind=point.blind, ante=r.ante, round=g.round, stake=g.stake,
         deck=g.selected_back.effect.center.key, dollars=g.dollars, hands=point.hands, discards=point.discards,
         handLimit=G.hand and G.hand.config.highlighted_limit, areas={}, actions={}, history={},tags={}}
+    -- Run Info exposes this ante even on Continue. It cannot establish the
+    -- sequence of decisions before we started observing the current run.
+    view.historyScope, view.blindProgress = 'observed', {}
+    for _,name in ipairs(blinds) do
+        local state = r.blind_states[name]
+        if state ~= 'Hide' then view.blindProgress[name] = state end
+    end
     for i,entry in ipairs(history) do view.history[i]={phase=entry.phase,blind=entry.blind,ante=entry.ante,round=entry.round} end
     for i,tag in ipairs(g.tags) do view.tags[i]=tag.hide_ability and 'unknown' or tag.key end
     for name,list in pairs(point.areas) do

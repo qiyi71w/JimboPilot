@@ -24,7 +24,7 @@ local function receive(token, result)
     if request ~= token then return false end
     if not current() then return clear('局面已变化') end
     local rev = type(result) == 'table' and result.revision
-    if type(rev) == 'number' and rev <= token.revision then return false end
+    if token.revision and type(rev) == 'number' and rev <= token.revision then return false end
     if type(result) ~= 'table' or result.protocol ~= 1 then return clear('建议版本不兼容') end
     if type(rev) ~= 'number' or rev % 1 ~= 0 or rev < 1 then return clear('建议格式错误') end
     if scene.ready(point.phase) then
@@ -43,7 +43,7 @@ end
 
 local function ask()
     clear('等待建议')
-    local token = {revision=0}
+    local token = {}
     request = token
     source(scene.view(point,history),function(result) return receive(token,result) end)
 end
