@@ -112,6 +112,13 @@ local function decision(plan,label)
             local waiting=status=='等待就绪' or status=='等待建议'
             text(status,16,83,180,17,waiting and grey or gold)
         end
+    elseif plan.shop then
+        local sell=plan.kind=='sell'
+        local prompt=not plan.ready and '等待' or plan.cancel and '改选' or plan.pick and '待选' or '确认'
+        local color=not plan.ready and gold or plan.cancel and red or plan.pick and grey or mint
+        text(plan.label,15,83,sell and 94 or 137,17,paper,true)
+        text(prompt,sell and 111 or 155,83,sell and 29 or 40,16,color)
+        if sell then text('不可撤销',143,83,54,16,gold) end
     elseif not plan.targets then
         text(plan.label,16,83,180,19,paper,true)
     else
@@ -202,6 +209,13 @@ local pages=setmetatable({},{__mode='k'})
 local function details(plan)
     local d=plan and plan.details
     if not d then
+        if plan and plan.shop then
+            text(plan.label,12,175,188,17)
+            text('余额 $'..G.GAME.dollars..'   下限 $'..G.GAME.bankrupt_at,12,199,188,16)
+            text(not plan.ready and '等待就绪' or plan.cancel and '先取消误选' or plan.pick and '选中目标牌'
+                or '点击'..plan.buttonLabel,12,223,188,17)
+            return
+        end
         local step=plan and (not plan.ready and '等待就绪' or plan.cancel and '取消红叉标出的牌'
             or plan.pick and '选择金框标出的牌' or plan.targets and '点击'..plan.label..'按钮' or '点击金框中的按钮')
         if step then text(step,12,197,188,17) end

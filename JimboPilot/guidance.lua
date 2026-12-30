@@ -76,7 +76,11 @@ local function receive(token, result)
     local a = result.action
     if a == nil then return clear('暂无建议') end
     if type(a) ~= 'table' then return clear('建议不可用') end
-    if point.phase == 'hand' then
+    if point.phase == 'shop' and scene.shop.kinds[a.kind] then
+        local reason
+        action, reason = scene.shop.bind(point,a)
+        if not action then return clear(reason or '建议不可用') end
+    elseif point.phase == 'hand' then
         action = scene.hand.bind(point,a)
         if not action then return clear('建议不可用') end
     elseif point.phase == 'blind' and a.blind == point.blind and (a.kind=='select' or a.kind=='skip') and point[a.kind] then
@@ -123,6 +127,12 @@ end
 
 local function check()
     local ready = not not scene.ready(point.phase)
+    if action and action.shop then
+        local reason = scene.shop.refresh(action,ready)
+        if reason then clear(reason); return end
+        guidance.status = action.ready and action.label or '等待就绪'
+        return action
+    end
     if action and point.phase == 'hand' then
         local reason = scene.hand.refresh(action,ready)
         if reason then clear(reason); return end

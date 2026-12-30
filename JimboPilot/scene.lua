@@ -38,6 +38,7 @@ local function cardView(card, shop, held)
 end
 
 scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed)
+scene.shop = assert(SMODS.load_file('shop.lua'))(cardView)
 
 -- Record only accepted cards, in the game's submission order. Neither a
 -- suggestion nor selection alone establishes a play. Never retain card refs
@@ -118,7 +119,8 @@ end
 
 local highlight = Card.highlight
 function Card:highlight(value)
-    if observed and observed.faces and observed.faces[self] and (not not self.highlighted) ~= (not not value) then
+    if observed and (observed.faces and observed.faces[self] or observed.shop and observed.members[self] ~= nil)
+        and (not not self.highlighted) ~= (not not value) then
         observed.started = true
     end
     return highlight(self,value)
@@ -191,6 +193,7 @@ function scene.capture(phase)
         end
     end
     if phase == 'hand' then scene.hand.capture(point) end
+    if phase == 'shop' then scene.shop.capture(point) end
     observed = point
     return point
 end
@@ -201,6 +204,7 @@ function scene.current(point)
         or game.round ~= point.round or game.dollars ~= point.dollars or point.hands ~= round.hands_left
         or point.discards ~= round.discards_left or point.expired or point.submitted then return false end
     if point.phase == 'blind' and point.boss ~= game.round_resets.blind_choices.Boss then return false end
+    if point.shop and not scene.shop.current(point) then return false end
     for name,list in pairs(point.areas) do
         local area = G[name]
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
@@ -281,8 +285,7 @@ function scene.view(point,history)
     elseif point.phase == 'cash' then
         view.actions, view.payout = {'cash'}, g.current_round.dollars
     elseif point.phase == 'shop' then
-        view.actions, view.rerollCost = {'leave'}, g.current_round.reroll_cost
-        if view.rerollCost == 0 or g.dollars-g.bankrupt_at >= view.rerollCost then view.actions[2]='reroll' end
+        scene.shop.view(point,view)
     elseif point.phase == 'pack' then
         view.actions, view.choices = {'pick','pass'}, g.pack_choices
     end
