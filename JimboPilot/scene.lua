@@ -132,6 +132,7 @@ end
 local function scan(node, found)
     if node.REMOVED or not node.states.visible then return end
     local key = node.config.button
+    if node.config.id == 'tag_container' then found.container = node end
     if key == 'select_blind' or key == 'skip_blind' then
         if found[key] then found.duplicate = true end
         found[key] = node
@@ -153,7 +154,7 @@ local function buttons(point)
         or not G.blind_select or G.blind_select.REMOVED or not G.blind_select.states.visible
         or G.GAME.round_resets.blind_states[name] ~= 'Select' then return '盲注已失效' end
     local found = point.buttons
-    found.select_blind, found.skip_blind, found.duplicate = nil, nil, nil
+    found.select_blind, found.skip_blind, found.duplicate, found.container = nil, nil, nil, nil
     scan(box.UIRoot, found)
     if found.duplicate then return '目标不唯一' end
     local select, skip = found.select_blind, found.skip_blind
@@ -162,10 +163,11 @@ local function buttons(point)
         or select.config.ref_table ~= G.P_BLINDS[r.blind_choices[name]] then
         return '选择按钮已失效'
     end
-    if name ~= 'Boss' and r.blind_tags[name] and G.SETTINGS.tutorial_complete then
-        local tag = box:get_UIE_by_ID('tag_container')
-        if not bound(skip,box) or not tag or tag.config.ref_table ~= skip.config.ref_table
-            or not skip.config.ref_table or skip.config.ref_table.key ~= r.blind_tags[name] then return '跳过按钮已失效' end
+    -- The first shop unlocks the tag row before the tutorial ends.
+    if name ~= 'Boss' and (found.container or skip) then
+        local tag = found.container and found.container.config.ref_table
+        if not bound(skip,box) or not tag or tag ~= skip.config.ref_table
+            or not tag.hide_ability and tag.key ~= r.blind_tags[name] then return '跳过按钮已失效' end
     else skip = nil end
     if point.select and (point.select ~= select or point.skip ~= skip or point.box ~= box
         or point.board ~= G.blind_select) then return '目标已更换' end
@@ -271,12 +273,13 @@ function scene.view(point,history)
         for _, name in ipairs(blinds) do
             local box = G.blind_select_opts[name:lower()]
             if box and not box.REMOVED and box.states.visible and r.blind_states[name] ~= 'Hide' then
-                local tag = box:get_UIE_by_ID('tag_container')
                 local choice = point.choices[name]
+                local tag = choice.row
                 local item = {name=name,key=choice.key,state=choice.state,required=choice.required,reward=choice.reward}
-                if tag and tag.states.visible and tag.config.ref_table then
+                if tag and not tag.REMOVED and tag.states.visible and tag.config.ref_table then
                     local ref = tag.config.ref_table
                     item.tag = ref.hide_ability and 'unknown' or ref.key
+                    item.tagDollars = choice.tagDollars
                     if item.tag == 'tag_orbital' then item.orbitalHand = ref.ability.orbital_hand end
                 end
                 view.blinds[#view.blinds+1]=item

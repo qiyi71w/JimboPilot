@@ -67,10 +67,11 @@ local function offer(req,kind,revision)
     note('offer',kind,revision,ok,guide.status)
     return ok
 end
+local amounts={H={'tag_handy','hands_played'},D={'tag_garbage','unused_discards'},K={'tag_skip','skips'}}
 local function fixture()
     local g=G.GAME
     local r=g.round_resets
-    if route=='M' then
+    if route=='M' or route=='C' then
         r.ante=8; r.blind_ante=8; r.blind_choices.Boss='bl_final_vessel'; r.blind_tags.Big='tag_investment'
         g.dollars=40
         level_up_hand(nil,'High Card',true,199)
@@ -80,6 +81,10 @@ local function fixture()
         end
     else
         r.blind_choices.Boss='bl_psychic'; r.blind_tags.Small='tag_investment'; r.blind_tags.Big='tag_double'
+        if amounts[route] then
+            r.ante=2; r.blind_ante=2
+            r.blind_tags.Small=amounts[route][1]; g[amounts[route][2]]=3
+        end
     end
 end
 local function findButton(callback)
@@ -156,6 +161,12 @@ local function instrument(executor)
         assert(inside and speed.ready() and action.node==gate.target and action.kind==gate.kind)
         gate.sent=gate.sent+1
         note('dispatch',inside,action.kind,state,gate.sent)
+        if gate.debounce then
+            -- An intervening click can trip the native cooldown after the
+            -- final check. Leave both UIElement:click and the receipt intact.
+            state.last_clicked=G.TIMERS.REAL
+            note('native cooldown',state,state.last_clicked)
+        end
         return send(state,action)
     end
     for kind,key in pairs({cash='cash_out',select='select_blind',skip='skip_blind'}) do
@@ -171,6 +182,7 @@ local function instrument(executor)
             elseif kind=='skip' then assert(g.skips==skips+1 and g.tags[#g.tags]==node.config.ref_table)
             else assert(not node.config.button and G.round_eval.alignment.offset.y>0) end
             gate.accepted=gate.accepted+1
+            if not inside and kind=='cash' then gate.manualCash=true end
             note('accepted',kind,node,gate.accepted,g.round,g.dollars,g.blind_on_deck,g.skips,#g.tags)
             if gate.after then
                 gate.after=false
@@ -181,6 +193,11 @@ local function instrument(executor)
     local key,down,up=love.keypressed,love.mousepressed,love.mousereleased
     function love.keypressed(k,...)
         note('key',k); key(k,...)
+        if case=='W' and k=='f10' then
+            note('window takeover',gate.accepted,gate.kind,step.status,speed.pending,speed.ready())
+            assert(gate.accepted==gate.sent and speed.pending=='native' and not speed.ready())
+            gate.stopped=gate.accepted
+        end
         if gate.urgent and k=='f10' then
             gate.stale(gate.job); gate.urgent=false
         end
@@ -249,8 +266,9 @@ local function guard(req,kind,node,name)
     input('F3'); shot(name..'-no-mark'); input('F3')
     local old=hold()
     local callback=node.config.button
-    node.config.button='options'
+    if kind=='cash' then node.config.button=nil else node.config.button='options' end
     assert(not offer(req,kind,2))
+    if kind=='cash' then assert(guide.status=='收款按钮已失效' and not step.start()) end
     node.config.button=callback
     gate.stale(old)
     assert(not guide.plan() and not guide.waitingLabel() and not guide.elapsed and step.status=='已停止')
@@ -316,7 +334,12 @@ local function act(req,kind,phase)
     elseif case=='R' then stale=race(req,kind,node,name)
     else input('F9') end
     wait('accept '..name,function() return gate.accepted>accepted end)
-    if stale then
+    if case=='W' then
+        assert(step.pending and speed.override==rate and not speed.pending)
+        input('F10')
+        assert(gate.stopped==gate.accepted and not step.start())
+        gate.stale(gate.job)
+    elseif stale then
         assert(not gate.after and step.pending and not step.start())
         gate.stale(stale)
         shot(name..'-pending')
@@ -328,13 +351,34 @@ local function act(req,kind,phase)
     local count=(case=='M' or case=='G') and 0 or 1
     local grants=case=='G' and 5 or case=='R' and 3 or count
     assert(gate.accepted==accepted+1 and gate.sent==sent+count and gate.started==started+grants)
-    if stale then
-        gate.stale(stale)
+    if stale or case=='W' then
+        gate.stale(stale or gate.job)
         assert(not speed.pending and not speed.override and speed.request(rate))
     end
     note('settled',name,gate.accepted,gate.sent,G.GAME.dollars,G.GAME.round,G.GAME.skips,G.GAME.chips)
     shot(name..'-next')
     return nextReq
+end
+local function unknown(req,kind)
+    assert(offer(req,kind))
+    if not gate.kind then instrument(guide.plan().executor) end
+    gate.target,gate.kind,gate.debounce=button(req,kind),kind,true
+    local sent,accepted=gate.sent,gate.accepted
+    input('F9')
+    wait('dispatched',function() return gate.sent>sent end)
+    local job=gate.job
+    local function pending()
+        assert(step.pending and step.status=='结果待确认' and guide.status==step.status)
+        assert(not guide.target() and gate.sent==sent+1 and gate.accepted==accepted)
+    end
+    pending()
+    input('F10'); input('F9')
+    assert(not offer(req,kind,2) and not step.start())
+    gate.stale(job)
+    for i=1,2*fps do frames(1); pending() end
+    assert(speed.ready() and gate.target==button(req,kind) and requests[#requests]==req)
+    note('still unknown',kind,step.status,gate.sent,gate.accepted)
+    shot(kind..'-unknown')
 end
 local function play()
     input(G.hand.cards[1]); assert(#G.hand.highlighted==1)
@@ -351,8 +395,10 @@ local function reward(req)
     local cash=decision('cash')
     assert(cash.view.payout==11 and cash.view.dollars==40 and cash.view.actions[1]=='cash' and #cash.view.actions==1)
     assert(cash.view.reward==3 and cash.view.required==50000 and cash.view.score==G.GAME.chips)
+    if route=='C' then return unknown(cash,'cash') end
     local shop=act(cash,'cash','shop')
     assert(shop.view.dollars==51 and G.GAME.previous_round.dollars==51 and not G.round_eval)
+    if case=='M' or case=='G' then assert(gate.waitCaptured) end
     local entry=shop.view.history[#shop.view.history-1]
     assert(entry.phase=='cash' and entry.payout==11)
     local slot=G.shop_jokers.cards[1]
@@ -387,23 +433,125 @@ local function skips(req)
     frames(24); shot('loss')
     assert(not offer(req,'select',4) and not step.start() and G.OVERLAY_MENU and G.STATE==G.STATES.GAME_OVER)
 end
+local function dynamic(req)
+    local key,field=unpack(amounts[route])
+    local tag=button(req,'skip').config.ref_table
+    local function check(view)
+        local visible=tag:get_uibox_table(nil,true)[2]
+        note('tooltip',key,visible,view.blinds[1].tagDollars)
+        assert(view.blinds[1].tag==key and view.blinds[1].tagDollars==visible)
+        return visible
+    end
+    local first=check(req.view)
+    assert(offer(req,'skip'))
+    instrument(guide.plan().executor)
+    gate.kind,gate.target='skip',button(req,'skip')
+    local old=hold()
+    G.GAME[field]=6
+    assert(not offer(req,'skip',2) and not guide.target() and step.status=='已停止')
+    gate.stale(old); gate.hold=false
+    local changed=decision('blind',req)
+    local dollars=check(changed.view)
+    assert(first~=dollars and not same(req.view,changed.view) and gate.sent==0)
+    tag.hide_ability=true
+    local hidden=decision('blind',changed)
+    assert(hidden.view.blinds[1].tag=='unknown' and not hidden.view.blinds[1].tagDollars)
+    local config=tag.config
+    tag.config={}
+    guide.analyze()
+    local other=decision('blind',hidden)
+    tag.config=config
+    assert(same(hidden.view,other.view))
+    note('hidden amount pair equal',key)
+    tag.hide_ability=nil
+    local open=decision('blind',other)
+    assert(same(open.view,changed.view))
+    local big=act(open,'skip','blind')
+    assert(big.view.blind=='Big' and big.view.dollars==open.view.dollars+dollars)
+end
+local function section(name)
+    wait('tutorial '..name,function()
+        return G.OVERLAY_TUTORIAL and G.SETTINGS.tutorial_progress.section==name and findButton('skip_tutorial_section')
+    end)
+    frames(24); shot('tutorial-'..name)
+    assert(not guide.target() and not step.start())
+    input(findButton('skip_tutorial_section'))
+    wait('closed '..name,function() return not G.OVERLAY_TUTORIAL end)
+end
+local function tutorial(req)
+    assert(not G.SETTINGS.tutorial_complete and not G.SETTINGS.tutorial_progress.completed_parts.shop_1)
+    for i,name in ipairs({'small','big'}) do
+        assert(not G.blind_select_opts[name]:get_UIE_by_ID('tag_container').states.visible)
+        assert(not req.view.blinds[i].tag and not req.view.blinds[i].tagDollars)
+    end
+    assert(#req.view.actions==1 and not req.view.history[1].tag and not offer(req,'skip') and not step.start())
+    shot('concealed')
+    guide.analyze()
+    local hidden=decision('blind',req)
+    local hands,discards=G.GAME.hands_played,G.GAME.unused_discards
+    G.GAME.hands_played=3; G.GAME.unused_discards=4
+    guide.analyze()
+    local other=decision('blind',hidden)
+    G.GAME.hands_played=hands; G.GAME.unused_discards=discards
+    assert(same(hidden.view,other.view) and offer(other,'select'))
+    note('concealed pair equal')
+    input(button(other,'select'))
+    section('first_hand'); decision('hand')
+    shot('tutorial-hand')
+    -- The native TUTORIAL deal: keep 9, 7 and 5 for the next straight.
+    for i,slots in ipairs({{1,2,3,5,8},{2,3,4,6,7},{1},{1}}) do
+        for _,slot in ipairs(slots) do input(G.hand.cards[slot]) end
+        input(G.buttons:get_UIE_by_ID('play_button'))
+        if i<4 then
+            wait('tutorial play '..i,function() return speed.ready() and G.GAME.current_round.hands_left==4-i end)
+            frames(8); note('tutorial score',G.GAME.chips)
+        end
+    end
+    local cash=decision('cash')
+    input(button(cash,'cash'))
+    section('shop'); decision('shop')
+    input(G.shop:get_UIE_by_ID('next_round_button'))
+    section('big_blind')
+    local big=decision('blind',other)
+    local tag=button(big,'skip').config.ref_table
+    local dollars=tag:get_uibox_table(nil,true)[2]
+    assert(not G.SETTINGS.tutorial_complete and G.SETTINGS.tutorial_progress.completed_parts.shop_1)
+    assert(G.blind_select_opts.big:get_UIE_by_ID('tag_container').states.visible)
+    assert(big.view.blind=='Big' and big.view.actions[2]=='skip' and big.view.blinds[2].tag=='tag_garbage')
+    assert(not big.view.blinds[1].tag and not big.view.blinds[1].tagDollars)
+    assert(big.view.blinds[2].tagDollars==dollars and not offer(other,'select',2))
+    note('unlocked',G.SETTINGS.tutorial_complete,tag.key,dollars)
+    local boss=act(big,'skip','blind')
+    assert(boss.view.blind=='Boss' and boss.view.dollars==big.view.dollars+dollars)
+    assert(#boss.view.actions==1 and boss.view.actions[1]=='select' and not offer(boss,'skip') and not step.start())
+    frames(24); assert(G.GAME.blind_on_deck=='Boss' and gate.sent==1)
+end
 local function run()
     wait('menu',function() return G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI end)
     G.FPS_CAP=fps
     local width=case=='R' and 640 or 960
     love.window.updateMode(width,width*9/16,{fullscreen=false,vsync=0}); love.resize(width,width*9/16)
-    local start=Game.start_run
-    function Game:start_run(args)
-        start(self,args); fixture()
+    if route=='T' then
+        G.FUNCS.start_tutorial()
+        section('small_blind')
+    else
+        local start=Game.start_run
+        function Game:start_run(args)
+            start(self,args); fixture()
+        end
+        G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
     end
-    G.FUNCS.start_run(nil,{stake=1,seed=os.getenv('PROBE_SEED')})
     wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
     assert(speed.request(rate) and speed.current()==rate)
     assert(guide.status=='未连接建议源' and not guide.target())
     guide.setSource(source)
     local req=decision('blind')
     note('initial',route,case,rate,fps)
-    if route=='M' then reward(req) else skips(req) end
+    if route=='T' then tutorial(req)
+    elseif amounts[route] then dynamic(req)
+    elseif case=='U' and route~='C' then unknown(req,route=='M' and 'select' or 'skip')
+    elseif route=='M' or route=='C' then reward(req)
+    else skips(req) end
     note('final',gate.started,gate.sent,gate.accepted)
 end
 local co=coroutine.create(run)
@@ -417,6 +565,14 @@ function love.update(dt)
         note('transition',state,G.STATE,money,G.GAME.dollars,step.status)
     end
     if before~=step.status then note('status',step.status,guide.status,G.STATE) end
+    if gate.manualCash and G.STATE==G.STATES.ROUND_EVAL then
+        if not gate.waitCaptured then
+            love.graphics.captureScreenshot('cash-waiting.png')
+            gate.waitCaptured=true
+        end
+        note('manual cash waiting',guide.status,step.status,G.GAME.dollars)
+        assert(guide.status=='等待就绪' and not guide.target() and not guide.elapsed and not step.start())
+    end
     if gate.manual and G.CONTROLLER.is_cursor_down then
         assert(not offer(gate.manual,gate.kind,9) and not guide.target() and not step.start())
         gate.manual=nil

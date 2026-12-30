@@ -55,6 +55,16 @@ local function orbital(tag)
     if publicTag(tag) == 'tag_orbital' then return tag.ability.orbital_hand end
 end
 
+-- Match the amount in the native tooltip, including the prospective skip.
+local function tagDollars(row)
+    if not row or row.REMOVED or not row.states.visible or not row.UIBox.states.visible then return end
+    local tag, g = row.config.ref_table, G.GAME
+    local key = publicTag(tag)
+    if key == 'tag_handy' then return tag.config.dollars_per_hand*(g.hands_played or 0) end
+    if key == 'tag_garbage' then return tag.config.dollars_per_discard*(g.unused_discards or 0) end
+    if key == 'tag_skip' then return tag.config.skip_bonus*((g.skips or 0)+1) end
+end
+
 function round.capture(point)
     if point.phase == 'cash' then
         point.payout = G.GAME.current_round.dollars
@@ -75,8 +85,12 @@ function round.capture(point)
         if state ~= 'Hide' then
             local key = r.blind_choices[name]
             local blind = G.P_BLINDS[key]
+            local box = G.blind_select_opts[name:lower()]
+            -- Passed rows slide off the board even though the container lives on.
+            local row = (state == 'Select' or state == 'Upcoming') and box and not box.REMOVED
+                and box:get_UIE_by_ID('tag_container')
             point.choices[name] = {key=key,state=state,rule=blind,mult=blind.mult,
-                required=amount*blind.mult*point.scaling,reward=reward(name,blind)}
+                row=row,tagDollars=tagDollars(row),required=amount*blind.mult*point.scaling,reward=reward(name,blind)}
         end
     end
     point.tag = point.skip and point.skip.config.ref_table
@@ -92,6 +106,10 @@ function round.current(point)
     if point.pressed then point.started = true end
     local g, r = G.GAME, G.GAME.round_resets
     if point.cash then
+        -- A manual cash-out consumes the button and dismisses this board
+        -- synchronously. Balance and shop arrive later, in separate events.
+        if G.round_eval == point.board and point.cash.disable_button and not point.cash.config.button
+            and point.board.alignment.offset.y == G.ROOM.T.y+15 then return false end
         return point.payout == g.current_round.dollars and point.score == g.chips
     end
     if point.skips ~= (g.skips or 0) or point.blindAnte ~= r.blind_ante or point.scaling ~= g.starting_params.ante_scaling
@@ -99,7 +117,7 @@ function round.current(point)
     for name,choice in pairs(point.choices) do
         if choice.state ~= r.blind_states[name] or choice.key ~= r.blind_choices[name]
             or choice.rule ~= G.P_BLINDS[choice.key] or choice.mult ~= choice.rule.mult
-            or choice.reward ~= reward(name,choice.rule) then return false end
+            or choice.reward ~= reward(name,choice.rule) or choice.tagDollars ~= tagDollars(choice.row) then return false end
     end
     return true
 end
@@ -125,6 +143,8 @@ function round.bind(point,a)
         elseif a.kind == 'skip' and point.skip then
             local name = point.tag.hide_ability and '未知标签' or localize{type='name_text',key=point.tag.key,set='Tag'}
             label = '跳过'..point.name..'·'..name
+            local dollars = point.choices[point.blind].tagDollars
+            if dollars then label = label..' '..localize('$')..format_ui_value(dollars) end
         end
     end
     if label then return {kind=a.kind,label=label,executor=executor} end
