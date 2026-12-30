@@ -1,6 +1,0 @@
-{
-  "id":"PilotProbe", "name":"JimboPilot Client Probe", "prefix":"jpqa",
-  "author":["JimboPilot"], "version":"0.1.0", "main_file":"main.lua", "priority":9999,
-  "description":"Isolated acceptance driver. Do not install in player profiles.",
-  "dependencies":["Steamodded (>=1.0.0~BETA-1503a)"]
-}

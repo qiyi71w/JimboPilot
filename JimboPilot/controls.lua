@@ -53,7 +53,7 @@ function love.draw()
     text(current,12,23,84,paper)
     local status, color = '完整动画', mint
     if not speed.supported then
-        status, color = '版本未验证', gold
+        status, color = speed.reason, gold
     elseif speed.pending then
         local nextValue = speed.pending == 'native' and '原版' or speed.pending..'×'
         status, color = '就绪后 '..nextValue, gold

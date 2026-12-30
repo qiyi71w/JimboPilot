@@ -3,10 +3,21 @@
 local speed = {}
 local run
 local major, minor = love.getVersion()
-local supported = G.VERSION == '1.0.1o-FULL' and major == 11 and minor == 5
+local verifiedVersion = G.VERSION == '1.0.1o-FULL' and major == 11 and minor == 5
     and tostring(SMODS.version) == '1.0.0~BETA-1503a'
     and tostring(SMODS.Mods.Lovely.version) == '0.9.0'
     and love.system.getOS() == 'Linux' and jit.arch == 'x64'
+
+-- mod_list is still being built while the entry file runs. Mods already
+-- contains the full dependency resolution, including later priorities.
+local function verifiedMods()
+    for id, mod in pairs(SMODS.Mods) do
+        if mod ~= SMODS.current_mod and mod ~= SMODS and id ~= 'Balatro' and id ~= 'Lovely'
+            and not mod.disabled and (mod.can_load or mod.lovely) then return false end
+    end
+    return true
+end
+local supported = verifiedVersion and verifiedMods()
 
 local function playing()
     return G.STAGE == G.STAGES.RUN and G.GAME and not G.GAME.challenge
@@ -101,4 +112,5 @@ function speed.restore()
 end
 
 speed.supported = supported
+if not supported then speed.reason = verifiedVersion and '模组未验证' or '版本未验证' end
 return speed

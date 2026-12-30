@@ -32,9 +32,11 @@ run --seed JPALT24 T-R-24 T-R-24
 # 两次同种子 T 原生比较一致后，再与以下两次逐一比较。
 run --seed JPALT24 T-1-24 T-4-24
 run W-W-24 M-Q-24 X-R-24 X-R-24 X-X-24
+run U-U-24
 run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" X-X-24
 ```
 
+- U：仅在本次隔离副本中加入 `tests/extra`，让每轮出牌次数增至 5，验证额外规则启用时拒绝 1× 与 4×，查看隔离档案内的 `unsupported.png`。观察驱动放在测试 HOME 下的 `probe/`，由独立 Steamodded 副本在加载结束后挂载，不登记为规则模组。
 - T：换种子、补牌时制造长帧、额外延迟回调。保持驱动版本一致，比较器会保留回调源码位置。
 - W：普通新局，窗口选择盲注、选牌、弃牌、补牌中改速、恢复。检查 `evidence/window*.png` 和隔离档案内的 `pending.png`。
 - Q：原值 2×，以 4× 进入回合结算，登记恢复，等收款可用后交还。与 M 原生轨迹比较。

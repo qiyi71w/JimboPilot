@@ -1,8 +1,9 @@
 -- Only loaded in isolated clients. The route is fixed before any game state exists.
 local mode,route=os.getenv('PROBE_MODE'),os.getenv('PROBE_ROUTE')
-if not mode then return elseif route=='W' then return assert(SMODS.load_file('window.lua'))() end
+local probe=os.getenv('HOME')..'/probe/'
+if route=='W' then return dofile(probe..'window.lua') end
 local dir=os.getenv('HOME')..'/evidence/'
-local obs=assert(SMODS.load_file('observe.lua'))(dir)
+local obs=assert(loadfile(probe..'observe.lua'))(dir)
 local now=love.timer.getTime
 local log=assert(io.open(dir..'timing','w'))
 local function note(...)
@@ -36,7 +37,7 @@ end
 local paths={
     M={'select','copy','move','discard','sun','jmove','play','cash','sell','sell2','buy','reroll','open','pick','open2','pass','leave','skip','boss','win'},
     L={'skip','skip','boss','single','single','single','lose'},
-    T={'select','discard','single'}, X={'select','discard','single','discard','single','restart','select','discard'}
+    U={}, T={'select','discard','single'}, X={'select','discard','single','discard','single','restart','select','discard'}
 }
 local path=paths[route]
 local index,ready,issued,frame,frames,peak,started,startedRun=0,nil,now(),0,0,0,false,false
@@ -241,7 +242,7 @@ local function step(dt)
         if mode~='R' then
             speed=assert(JimboPilot.speed)
             note('runtime',SMODS.Mods.Lovely.version,love.system.getOS(),jit.arch,speed.supported)
-            assert(speed.supported and not speed.override and not speed.pending)
+            assert(speed.supported==(route~='U') and not speed.override and not speed.pending)
             sequence=mode=='X' and {1,'native',4,1} or {tonumber(mode) or 4}
             cursor=1
         end
@@ -278,6 +279,16 @@ local function step(dt)
             assert(speed.current()==wanted and not speed.pending and G.SETTINGS.GAMESPEED==2)
             if mode=='X' and index==5 then assert(changed==4 and not speed.override) end
         end
+        if route=='U' then
+            assert(G.GAME.round_resets.hands==5 and speed.reason)
+            for _,v in ipairs({1,4}) do
+                local accepted=speed.request(v)
+                note('extra-rule',G.GAME.round_resets.hands,speed.reason,v,accepted,speed.current(),speed.pending)
+                assert(not accepted and not speed.override and not speed.pending and speed.current()==native)
+            end
+            love.graphics.captureScreenshot('unsupported.png')
+            return
+        end
         if not path[index+1] then
             if route=='T' then assert(stalled and callbackAt) end
             if speed and (last=='win' or last=='lose') then assert(not speed.override and not speed.pending) end
@@ -286,6 +297,7 @@ local function step(dt)
         end
         if mode=='X' and index==0 then invalid() end
     end
+    if route=='U' then return finish() end
     if index==0 and sequence and sequence[cursor] then
         if clickSpeed(sequence[cursor]) then cursor=cursor+1 end
         return

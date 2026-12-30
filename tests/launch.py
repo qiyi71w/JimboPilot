@@ -60,7 +60,17 @@ def launch(args, case):
     shutil.copytree(cache / 'smods', mods / 'smods')
     if mode != 'R':
         shutil.copytree(ROOT / 'JimboPilot', mods / 'JimboPilot')
-    shutil.copytree(ROOT / 'tests/client', mods / 'PilotProbe')
+    # Mount diagnostics only after the isolated loader has finished resolving
+    # and loading mods. The player mod is copied verbatim, with no test IDs.
+    shutil.copytree(ROOT / 'tests/client', home / 'probe')
+    loader = mods / 'smods/src/preflight/loader.lua'
+    source = loader.read_text()
+    anchor = 'SMODS.booted = true'
+    if source.count(anchor) != 1:
+        raise ValueError('Unexpected Steamodded boot sequence')
+    loader.write_text(source.replace(anchor, anchor + "\n    dofile(os.getenv('HOME')..'/probe/main.lua')"))
+    if route == 'U':
+        shutil.copytree(ROOT / 'tests/extra', mods / 'ExtraHand')
     shutil.copy2(__file__, ev)
     trial = dict(route=route, mode=mode, fps=int(fps), seed=args.seed, native=native)
     (ev / 'trial.json').write_text(json.dumps(dict(trial, jobs=args.jobs, load=os.getloadavg())))
