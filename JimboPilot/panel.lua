@@ -329,15 +329,22 @@ function panel.draw(plan,held)
     hover,down=panel.hit(love.mouse.getPosition()),held
     used=0
     left,top,scale=position()
-    if plan and (plan.kind=='use' or plan.pack) and plan.warning and (not hidden or guide.visible) then
+    local warning=plan and plan.warning
+    if plan and plan.shop and (hidden or notice() or guide.saveFailed or layout.failed) then warning=plan.terms end
+    if warning and (not hidden or guide.visible) then
         local w,h=g.getDimensions()
         local u=layout.unit()
         -- Packs deal the hand across the middle. Use the space to the
         -- left of the remaining-choice counter instead of covering targets.
-        local width=plan.pack and 204 or 320
-        g.push(); g.translate(w*(plan.pack and .35 or .56),h*(plan.pack and .92 or .37)); g.scale(u)
+        local width,x,y=320,.56,.37
+        if plan.pack then width,x,y=204,.35,.92
+        elseif plan.shop then
+            -- Leave the raised offer's price and confirmation button clear.
+            width,x,y=280,.414,.29
+        end
+        g.push(); g.translate(w*x,h*y); g.scale(u)
         box(-width/2,-18,width,36,well)
-        text(plan.warning,6-width/2,0,width-12,21,gold)
+        text(warning,6-width/2,0,width-12,21,gold)
         g.pop()
     end
     g.translate(left,top); g.scale(scale)

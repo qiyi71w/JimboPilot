@@ -270,13 +270,19 @@ local function transaction(action,scenario)
         end
     else
         if scenario=='Mouse' then gate.hold='first'
+        elseif suite=='Gold' or suite=='Orange' then gate.hold=true
         elseif scenario=='Before' then gate.hold=true
         elseif scenario=='Final' then gate.before=true
         elseif scenario=='Credit' or scenario=='Transfer' or scenario=='After' and action=='buy' then gate.cut=scenario
         elseif scenario=='Return' or scenario=='Accepted' then gate.cut=scenario end
         input('F9'); assert(gate.starts==starts+1 and not step.start())
         assert(not reply(req,suggestion,2))
-        if scenario=='Mouse' then
+        if suite=='Gold' or suite=='Orange' then
+            gate.blocked=false
+            wait('confirmation',function() return gate.blocked and guide.target() end)
+            shot('confirm-price'); input('F2'); shot('hidden-confirm'); input('F2')
+            gate.hold=nil
+        elseif scenario=='Mouse' then
             wait('held before selection',function() return gate.blocked end)
             input('F9'); assert(gate.starts==starts+1)
             click(G.jokers.cards[2]); gate.hold=nil
@@ -586,8 +592,10 @@ local function terms()
     assert(face.perishable and face.perishTally==5 and owned.perishable and owned.perishTally==3)
     assert(not not face.rental==gold and not not owned.rental==gold)
     if gold then assert(face.rentalRate==3 and owned.rentalRate==3) end
-    assert(reply(req,order)); instrument(guide.plan().executor); shot('terms')
+    assert(reply(req,order)); instrument(guide.plan().executor); gate.instrumented=true; shot('terms')
+    input('F2'); shot('hidden-price'); input('F2')
     gate.hold='first'; input('F9'); wait('armed',function() return gate.blocked end)
+    shot('running-price'); input('F1'); shot('expanded-price'); input('F1')
     held.ability.perish_tally=2
     assert(not reply(req,order,2) and step.status=='已停止'); gate.release(gate.ticket)
     if gold then
@@ -601,6 +609,8 @@ local function terms()
     held.ability.perish_tally,held.ability.rental=1,not gold
     assert(same(req.view,refresh().view) and gate.calls==0 and gate.sends==0)
     note('hidden terms equal'); click(offer)
+    gate.hold=nil
+    refresh(); transaction('buy','First')
 end
 
 local function run()
