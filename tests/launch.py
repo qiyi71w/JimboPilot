@@ -20,8 +20,12 @@ def window_input(home, event, number, env):
     if 'x' in event:
         x, y = round(event['x']), round(event['y'])
     else:
-        x = {'1': 547, '4': 580, 'native': 613}[str(event['choice'])]
-        y = 137
+        # The speed routes use a 640×360 window and start in compact mode.
+        if number == 1:
+            sp.run(['xdotool', 'windowfocus', window, 'mousemove', '--window', window, '616', '117',
+                    'click', '1', 'sleep', '.35'], check=True, env=env)
+        x = {'1': 547, '4': 575, 'native': 610}[str(event['choice'])]
+        y = 222
     prefix = home / 'evidence' / f'window{number}'
     # The one-card draw is shorter than a full-window PNG encode on some hosts.
     quick = event.get('action') == 'quick'
@@ -30,14 +34,17 @@ def window_input(home, event, number, env):
     table = event['choice'] in ('blind', 'card', 'discard') or 'action' in event
     if event.get('action') == 'key':
         args = ['keydown', event['choice'], 'sleep', str(event['hold']), 'keyup', event['choice']]
+    elif event.get('action') == 'hover':
+        args = ['mousemove', '--window', window, str(x), str(y), 'sleep', '.55']
     else:
+        button = {'right': '3', 'larger': '4', 'smaller': '5'}.get(event.get('action'), '1')
         args = ['mousemove', '--window', window, str(x), str(y), 'sleep', '.20' if table and not quick else '0',
-                'mousedown', '1']
+                'mousedown', button]
         if event.get('action') == 'drag':
             args += ['sleep', '.35', 'mousemove', '--window', window, str(round(event['toX'])), str(round(event['toY'])), 'sleep', '.35']
         elif not quick:
             args += ['sleep', '.12']
-        args += ['mouseup', '1']
+        args += ['mouseup', button]
     sp.run(['xdotool', 'windowfocus', window, *args], check=True, env=env)
     if not quick:
         time.sleep(.12)
@@ -65,7 +72,10 @@ def launch(args, case):
     if args.restart:
         shutil.copyfile(args.restart, settings)
         if route == 'B':
-            shutil.copyfile(args.restart.with_name('jimbopilot-mode'), profile / 'jimbopilot-mode')
+            for name in ('jimbopilot-mode', 'jimbopilot-layout'):
+                preference = args.restart.with_name(name)
+                if preference.exists():
+                    shutil.copyfile(preference, profile / name)
     else:
         cfg = ('return {language="zh_CN", GAMESPEED=%d, tutorial_complete=true, crashreports=false, '
                'WINDOW={screenmode="Windowed",vsync=0,selected_display=1,DISPLAYS={[1]={screen_res={w=960,h=540}}}},'
@@ -92,7 +102,7 @@ def launch(args, case):
     env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(data), XDG_CONFIG_HOME=str(home / 'config'),
                XDG_CACHE_HOME=str(home / 'cache'), XDG_RUNTIME_DIR=str(home), SDL_VIDEODRIVER='x11',
                ALSOFT_DRIVERS='null', LP_NUM_THREADS='2', **{'PROBE_'+k.upper():str(v) for k,v in trial.items()})
-    screen = '1440x900x24' if route in ('W', 'B') else '1024x768x24'
+    screen = '1680x960x24' if route in ('W', 'B') else '1024x768x24'
     cmd = ['xvfb-run','-a','-s',f'-screen 0 {screen} -nolisten tcp','env',
            'LD_LIBRARY_PATH='+str(love / 'lib'), 'LD_PRELOAD='+str(cache / 'liblovely.so'),
            str(love / 'bin/love'), str(args.game.resolve())]

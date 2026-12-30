@@ -25,6 +25,33 @@ local function retire()
     return clear(expired and '指引已失效' or '等待就绪')
 end
 
+local utf8 = require('utf8')
+local function label(s)
+    return type(s)=='string' and #s<=256 and s:find('%S') and not s:find('%c') and utf8.len(s) and s
+end
+
+local function finite(n)
+    return type(n)=='number' and math.abs(n)<math.huge
+end
+
+-- The provider keeps its tables. Only copy display values for this revision.
+local function details(d)
+    if type(d)~='table' then return end
+    local out = {}
+    if finite(d.score) then out.score=d.score end
+    if finite(d.simulations) and d.simulations>=0 and d.simulations%1==0 then out.simulations=d.simulations end
+    if finite(d.seconds) and d.seconds>=0 then out.seconds=d.seconds end
+    if label(d.change) then out.change=d.change end
+    if type(d.candidates)=='table' then
+        for _,candidate in ipairs(d.candidates) do
+            if type(candidate)=='table' and label(candidate.name) then
+                out[#out+1]={name=candidate.name,score=finite(candidate.score) and candidate.score or nil}
+            end
+        end
+    end
+    if next(out) then return out end
+end
+
 -- A fresh callback is the request token. It authorizes no game operation,
 -- and holds no reference to a native object or to the original observation.
 local function receive(token, result)
@@ -49,6 +76,7 @@ local function receive(token, result)
     elseif point.phase == 'blind' and a.blind == point.blind and (a.kind=='select' or a.kind=='skip') and point[a.kind] then
         action = {kind=a.kind, node=point[a.kind], label=(a.kind=='select' and '选择' or '跳过')..point.name}
     else return clear('建议不可用') end
+    if action.kind~='discard' then action.details=details(result.details) end
     guidance.elapsed = love.timer.getTime()-token.start
     guidance.status = '等待就绪'
     return true

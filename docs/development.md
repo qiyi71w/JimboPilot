@@ -23,6 +23,12 @@
 
 `reply` 返回是否收下结果，不代表游戏已接受操作。`guidance.target()` 复核就绪和身份，仅返回可画框的当前按钮；等待或失效时返回 `nil`。`analyze()` 丢弃旧请求，下次就绪后重读。`toggle()` 改变启停状态；关闭时取消切档并请求恢复，`speed.request(1)` 与 `speed.request(4)` 均拒绝。建议、真实目标和玩家授权是不同的概念，建议源不能派发动作。
 
+### 决策详情
+
+`reply` 的结果可带 `details`。`score` 是评分，`simulations` 是非负整数推演次数，`seconds` 是非负推演秒数，`change` 说明建议变化。`candidates` 按来源顺序列出 `{name=名称, score=可选评分}`。数值须有限，名称与变化说明须为非空单行 UTF-8 文本，最多 256 字节。无效字段跳过；无名称的候选不显示。只传玩家可见的内容，不把评分解释为胜率。
+
+当前动作收下的展示值不随来源后续改写而变化。重新分析或换动作不会沿用旧详情。面板的“耗时”来自客户端实际等待，和来源提供的“推演耗时”分开。弃牌只提示选牌进度与下一步，不接收额外说明。
+
 ## 隔离客户端
 
 只在独立测试环境运行。需要 Linux x64、Python 3.11+、Xvfb、xauth、xdotool、ImageMagick 的 `import`、[匹配版本](features/speed.md)的游戏归档和加载器。`GAME` 指向只读游戏归档，`CACHE` 包含 `squashfs-root/bin/love`、`squashfs-root/lib/`、`liblovely.so` 和 `smods/`。`RUNS` 指向仓库外的专用绝对路径。不要把 `tests/client` 装入玩家目录。
@@ -76,6 +82,18 @@ run B-HB-24
 - HB：连跳两盲，进入要求五张牌才能计分的 Boss。返回菜单切换档案后继续，确认新请求含 `bl_psychic`，手出一张，检查少一手且零分。随后在隔离局面换成同分数要求的 `bl_eye` 再停用它，两次均应拒绝旧回包并发送更新后的规则。
 - HT：将第二张牌设成与第一张相同的牌面，拖动交换，分别选择替代物和原对象。将当前目标移出后放回原位，输入内容相同，原回包仍应失效。
 - HV：翻面后改变隐藏牌面，再翻开确认公开输入变化。手动弃掉背面牌，改变弃牌区该牌的点数，完整输入应保持一致。手动打出背面牌，在出牌区实际翻开后核对历史。
+
+### 面板和窗口输入
+
+```sh
+run B-A-24 B-I-24
+# I_RUN 为上一步 B-I-24 输出的隔离目录名。
+run --restart "$RUNS/$I_RUN/.local/share/love/Balatro/settings.jkr" B-IR-24
+```
+
+- A：核对 `details`、`candidates` 的分页、长名称、评分和无效字段，下一版弃牌建议在 `revised` 不再显示旧候选。检查 `partial`、`wrong`、`ready` 和 `reanalyzed`。将指针悬停在牌上，点击空白，面板内右键、调速、拖过手牌、隐藏与呼出。`timing` 的 `blank room` 和 `panel isolated` 应指向同一次原生按下，已选两张不变，牌桌右键再正常清除选择。
+- I：第八底注，五张小丑牌、两张消耗牌和五张出牌目标。对照 `inventory`、`consumable` 与移走面板后的 `uncovered`。分别隐藏精简计时和完整战绩，滚轮放大至 110%，拖至右下角锁定，尝试移动及缩放。在 1280×720、1024×768、1600×900 间切换，检查 `locked`、`narrow`、`hidden-narrow`、`restored-narrow`、`large`、`returned`。
+- IR：仅复制游戏设置和独立偏好。核对 `restart`、`restart-narrow`、`restart-full` 的位置、锁、大小与两组字段。点隐藏指引和复位，检查 `reset` 位置、100% 和解锁状态，再显示指引、收起并手选盲注。不能恢复上次的目标。
 
 ## 定向检查
 

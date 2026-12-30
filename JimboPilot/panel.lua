@@ -1,0 +1,268 @@
+local speed,guide = ...
+local layout = assert(SMODS.load_file('layout.lua'))()
+local g,utf8 = love.graphics,require('utf8')
+local base,rim,slate = {0.065,0.09,0.10},{0.39,0.48,0.49},{0.18,0.25,0.28}
+local well,key,hot = {0.10,0.14,0.16},{0.25,0.35,0.38},{0.10,0.38,0.50}
+local paper,gold,mint = {1,1,0.97},{1,0.81,0.28},{0.37,1,0.77}
+local red,grey,blue = {1,0.48,0.44},{0.77,0.86,0.86},{0.025,0.38,0.65}
+local panel = {base=base,gold=gold,mint=mint,red=red,unit=layout.unit,cancelDrag=layout.finish}
+local full,hidden,page,fieldView = false,false,'controls',1
+local fields = {'进度','计时','耗时','战绩','速度'}
+local starts=setmetatable({},{__mode='k'})
+local areas,used,hover,down = {},0
+local detailPage = 1
+
+local function height() return full and 328 or 204 end
+local function shown(view,index) return layout.fields[view]:sub(index,index)=='1' end
+local function position()
+    if not guide.enabled or hidden then
+        local w,h=g.getDimensions()
+        local u=layout.unit()
+        return w-118*u,h/2-18*u,u
+    end
+    return layout.position(height())
+end
+
+-- Hit rectangles are the rendered controls in local units, reused each frame.
+local function area(id,x,y,w,h)
+    used=used+1
+    local a=areas[used] or {}
+    a.id,a.x,a.y,a.w,a.h=id,x,y,w,h
+    areas[used]=a
+end
+
+function panel.hit(x,y)
+    if not speed.visible() then return end
+    local l,t,s=position()
+    x,y=(x-l)/s,(y-t)/s
+    for i=used,1,-1 do
+        local a=areas[i]
+        if x>=a.x and x<a.x+a.w and y>=a.y and y<a.y+a.h then return a.id end
+    end
+end
+
+local function zoom(delta)
+    if layout.locked or layout.dragging() then return end
+    local value=math.max(8,math.min(15,layout.zoom+delta))
+    if layout.zoom~=value then layout.zoom=value; layout.save() end
+end
+function panel.wheel(y)
+    if not hidden and guide.enabled and y~=0 then zoom(y>0 and 1 or -1) end
+end
+function panel.release(x,y) layout.finish(x,y,height()) end
+function panel.press(id,x,y,held)
+    if layout.dragging() then return end
+    if id=='drag' and held and not layout.locked then layout.start(x,y,height())
+    elseif id=='expand' then
+        full,hidden=hidden or not full,false
+        page='controls'
+    elseif id=='compact' then hidden,full=not full and not hidden,false
+    elseif id=='hide' then hidden=true
+    elseif id=='restore' then hidden=false
+    elseif id=='toggle' then guide.toggle()
+    elseif id=='guide' then guide.toggleMarkers()
+    elseif id=='analyze' and speed.supported then guide.analyze()
+    elseif id=='lock' then layout.locked=not layout.locked; layout.save()
+    elseif id=='minus' then zoom(-1)
+    elseif id=='plus' then zoom(1)
+    elseif id=='reset' then layout.reset()
+    elseif id=='controls' or id=='details' or id=='fields' then page=id; detailPage=1
+    elseif id=='prev' then detailPage=detailPage-1
+    elseif id=='next' then detailPage=detailPage+1
+    elseif id=='view' then fieldView=3-fieldView
+    elseif type(id)=='number' then layout.toggle(fieldView,id)
+    elseif id=='1' or id=='4' or id=='native' then speed.request(tonumber(id) or id) end
+end
+
+local function text(str,x,y,width,size,color,left)
+    local font=G.LANG.font.FONT
+    local w=font:getWidth(str)
+    local k=math.min(1.24*size/font:getHeight(),width/math.max(1,w))
+    g.setColor(color or paper)
+    g.print(str,font,left and x or x+(width-w*k)/2,y-font:getHeight()*k/2,0,k,k)
+end
+local function box(x,y,w,h,color,r)
+    g.setColor(color); g.rectangle('fill',x,y,w,h,r or 5)
+end
+local function shell(x,y,w,h,color)
+    g.setColor(color)
+    g.rectangle('fill',x+6,y,w-12,h)
+    g.rectangle('fill',x+3,y+3,w-6,h-6)
+    g.rectangle('fill',x,y+6,w,h-12)
+end
+local function button(id,str,x,y,w,tint,disabled)
+    area(disabled and 'body' or id,x,y,w,28)
+    local over=not disabled and hover==id
+    local face=disabled and well or over and hot or tint or key
+    box(x,y+2,w,26,base)
+    if over and down then y=y+2 end
+    box(x,y,w,25,face)
+    if str then text(str,x+3,y+12,w-6,17,disabled and grey or face==mint and well or paper) end
+    return face,y
+end
+
+local function decision(plan)
+    box(10,64,192,38,well)
+    if not plan then
+        local status=guide.status or '等待就绪'
+        local waiting=status=='等待就绪' or status=='等待建议'
+        text(status,16,83,180,17,waiting and grey or gold)
+    elseif not plan.targets then
+        text(plan.label,16,83,180,19,paper,true)
+    else
+        local n=#plan.targets
+        local prompt,color
+        if not plan.ready then prompt,color='等待就绪',gold
+        elseif plan.cancel then prompt,color='取消误选 '..plan.extra..' 张',red
+        elseif plan.pick then prompt,color='还差 '..(n-plan.selected)..' 张',grey
+        else prompt,color='已选 '..n..' 张',mint end
+        text(plan.label,16,83,38,19,paper,true)
+        text(prompt,56,83,86,16,color)
+        for i=1,n do
+            local x=194-(n-i+1)*10
+            box(x,76,7,14,i<=plan.selected and mint or rim,2)
+            if i>plan.selected then box(x+2,78,3,10,well,1) end
+        end
+    end
+end
+
+local function summary(plan)
+    local view=full and 2 or 1
+    local game=G.GAME
+    text('手动',13,52,36,16,grey,true)
+    if shown(view,1) then text('底注 '..game.round_resets.ante..'  回合 '..game.round,52,52,85,16,grey) end
+    if shown(view,2) then
+        local seconds=math.floor(love.timer.getTime()-starts[game])
+        text(('%02d:%02d'):format(math.floor(seconds/60),seconds%60),142,52,58,17)
+    end
+    decision(plan)
+    if guide.saveFailed or layout.failed then text('设置未保存',12,118,188,16,gold)
+    elseif shown(view,4) then text('战绩   暂不可用',12,118,188,16,grey) end
+    if speed.pending then
+        text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
+    elseif shown(view,3) and plan and guide.elapsed then
+        text(('耗时 %.2f 秒'):format(guide.elapsed),12,141,90,16,grey)
+    end
+    if shown(view,5) then
+        text((speed.override and '速度 ' or '原版 ')..speed.current()..'×',106,141,94,16,grey)
+    end
+end
+
+local function controls()
+    button('guide',guide.visible and '隐藏指引' or '显示指引',10,156,94)
+    button('analyze','重新分析',108,156,94,blue,not speed.supported)
+    button('hide','隐藏面板',10,188,94)
+    button('toggle','关闭助手',108,188,94)
+    local active=speed.override or 'native'
+    button('1','1×',10,220,50,active==1 and mint,not speed.supported)
+    button('4','4×',64,220,50,active==4 and mint,not speed.supported)
+    button('native','恢复原版',118,220,84,active=='native' and mint,not speed.supported)
+    button('minus','缩小',10,252,47,nil,layout.locked or layout.zoom==8)
+    text(layout.zoom*10 ..'%',59,265,46,16)
+    button('plus','放大',107,252,47,nil,layout.locked or layout.zoom==15)
+    button('reset','复位',158,252,44)
+end
+
+local function fieldSettings()
+    button('view',fieldView==1 and '精简字段' or '完整字段',10,156,94,blue)
+    for i,name in ipairs(fields) do
+        local on=shown(fieldView,i)
+        button(i,name..(on and ' 开' or ' 关'),10+(i%2)*98,156+math.floor(i/2)*32,94,on and mint)
+    end
+    text('点左上角切换要设置的视图',12,266,188,16,grey)
+end
+
+-- Long names flow onto fixed-size pages, never into the next control.
+local function rows(d)
+    local lines={}
+    local function add(s)
+        local i=1
+        while i<=#s do
+            local j=utf8.offset(s,13,i) or #s+1
+            lines[#lines+1]=s:sub(i,j-1)
+            i=j
+        end
+    end
+    if d.score then add('评分 '..d.score) end
+    if d.simulations then add('推演 '..d.simulations..' 次') end
+    if d.seconds then add('推演耗时 '..d.seconds..' 秒') end
+    if d.change then add('建议变化：'..d.change) end
+    for i,c in ipairs(d) do
+        add('候选 '..i..'：'..c.name)
+        if c.score then add('评分 '..c.score) end
+    end
+    return lines
+end
+local pages=setmetatable({},{__mode='k'})
+local function details(plan)
+    local d=plan and plan.details
+    if not d then
+        local step=plan and (not plan.ready and '等待就绪' or plan.cancel and '取消红叉标出的牌'
+            or plan.pick and '选择金框标出的牌' or plan.targets and '点击'..plan.label..'按钮' or '点击金框中的按钮')
+        if step then text(step,12,197,188,17) end
+        return
+    end
+    if not pages[d] then pages[d],detailPage=rows(d),1 end
+    local detailRows=pages[d]
+    local count=math.ceil(#detailRows/4)
+    for i=1,4 do
+        local line=detailRows[(detailPage-1)*4+i]
+        if line then text(line,14,145+i*23,184,16,paper,true) end
+    end
+    if count>1 then
+        button('prev','上一页',10,252,65,nil,detailPage==1)
+        text(detailPage..'/'..count,76,265,60,16)
+        button('next','下一页',137,252,65,nil,detailPage==count)
+    end
+end
+
+local function footer(y)
+    if full then
+        button('controls','控制',10,y,46,page=='controls' and blue)
+        button('details','详情',60,y,46,page=='details' and blue)
+        button('fields','字段',110,y,46,page=='fields' and blue)
+    else button('hide','隐藏面板',10,y,145,well) end
+    if hover=='lock' then
+        box(10,y,146,28,well)
+        text(layout.locked and '解锁位置和缩放' or '锁定位置和缩放',14,y+13,137,16)
+    end
+    local face,t=button('lock',nil,160,y,42,layout.locked and gold)
+    local x=layout.locked and 176 or 186
+    g.setColor(face==gold and well or paper); g.setLineWidth(2.5)
+    g.line(x,t+12,x,t+6,x+2,t+4,x+8,t+4,x+10,t+6,x+10,t+10)
+    g.rectangle('fill',173,t+11,16,10,2)
+    box(180,t+14,2,5,face,1)
+end
+
+function panel.draw(plan,held)
+    if not starts[G.GAME] then starts[G.GAME]=love.timer.getTime() end
+    hover,down=panel.hit(love.mouse.getPosition()),held
+    used=0
+    local x,y,s=position()
+    g.translate(x,y); g.scale(s)
+    if not guide.enabled or hidden then
+        button(guide.enabled and 'restore' or 'toggle',guide.enabled and '显示面板' or '开启助手',0,0,110,blue)
+        if guide.enabled and guide.visible then
+            area('body',-86,-44,192,38)
+            g.translate(-96,-108)
+            decision(plan)
+        elseif guide.saveFailed then text('设置未保存',0,47,110,16,gold) end
+        return
+    end
+    local h=height()
+    area('body',0,0,212,h)
+    shell(0,0,212,h,base); shell(2,2,208,h-7,rim); shell(4,4,204,h-11,slate)
+    area('drag',4,4,138,36)
+    g.setColor(layout.locked and grey or gold)
+    for i=0,2 do g.rectangle('fill',13+3*i,15+4*i,21-i*6,3) end
+    text('JimboPilot',40,21,98,21,paper,true)
+    button('expand',full and '收起' or '展开',146,9,56,blue)
+    summary(plan)
+    if full then
+        if page=='controls' then controls()
+        elseif page=='fields' then fieldSettings()
+        else details(plan) end
+    end
+    footer(h-39)
+end
+return panel

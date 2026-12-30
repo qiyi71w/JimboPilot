@@ -143,7 +143,7 @@ local function lifecycle(req,select)
 end
 local function analyze()
     local n=#requests
-    input('analyze',1115,349)
+    input('analyze',1213,381)
     return nextRequest(n,'blind')
 end
 local function blindPair(req)
@@ -216,11 +216,11 @@ local function closeDuringDraw()
     input('discard',center(G.buttons:get_UIE_by_ID('discard_button')))
     wait('drawing',function() return G.STATE==G.STATES.DRAW_TO_HAND end)
     local before=releases
-    input('queue 4x',1155,270,nil,'quick')
+    input('queue 4x',1150,445,nil,'quick')
     wait('4x registered',function() return speed.pending==4 end)
     assert(speed.current()==2 and not speed.ready())
     love.graphics.captureScreenshot('pending.png')
-    input('disable',1216,349,nil,'quick')
+    input('disable',1213,413,nil,'quick')
     wait('closed',function() return not pilot.enabled end)
     assert(closedPending and releases==before and not speed.pending and not speed.override)
     wait('disabled and ready',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
@@ -249,7 +249,7 @@ local function shop(req)
     card.base=G.hand.cards[2].base
     assert(card.base~=base)
     count=#requests
-    input('analyze',1115,349)
+    input('analyze',1213,381)
     assert(same(hidden.view,nextRequest(count,'hand').view))
     card.base=base
     count=#requests
@@ -262,7 +262,7 @@ local function shop(req)
     local replaced=nextRequest(count,'hand')
     assert(not shown.reply({protocol=1,revision=1}) and replaced~=shown)
     frames(12); input('card',center(G.hand.cards[1]))
-    count=#requests; input('analyze',1115,349)
+    count=#requests; input('analyze',1213,381)
     local selected=nextRequest(count,'hand')
     assert(selected.view.areas.hand.cards[1].selected)
     count=#requests
@@ -359,11 +359,18 @@ local function run()
     G.FPS_CAP=24
     love.window.updateMode(1280,720,{fullscreen=false,vsync=0}); love.resize(1280,720)
     if mode~='N' then pilot.setSource(source) end
-    if mode=='L' or mode=='V' or mode=='S' or mode=='HB' then
+    if mode=='L' or mode=='V' or mode=='S' or mode=='HB' or mode=='I' then
         local start=Game.start_run
         function Game:start_run(args)
             start(self,args)
             local r=G.GAME.round_resets
+            if mode=='I' then
+                r.ante=8; r.blind_ante=8; r.blind_choices.Boss='bl_final_vessel'
+                for _,k in ipairs({'j_half','j_hanging_chad','j_bloodstone','j_certificate','j_juggler','c_cryptid','c_sun'}) do
+                    add_joker(k,nil,true)
+                end
+                return
+            end
             if mode=='S' then
                 G.GAME.dollars=30; level_up_hand(nil,'High Card',true,20)
                 return
@@ -390,25 +397,31 @@ local function run()
     if mode=='O' then
         frames(15)
         assert(not pilot.enabled and not requests[1] and not speed.request(4) and speed.current()==2)
-        input('enable',1216,349)
+        input('enable',1216,355)
     end
     local req=nextRequest(0,'blind')
     assert(req.view.blind=='Small' and pilot.enabled)
+    if mode=='A' or mode=='I' or mode=='IR' then
+        return assert(loadfile(os.getenv('HOME')..'/probe/panel.lua'))(mode,requests,nextRequest,input,center,wait,frames,shot,note,select)
+    end
     if mode=='P' then return lifecycle(req,select) end
     if mode=='L' or mode=='V' or mode=='HB' then return ending(req) end
+    if mode=='G' or mode=='D' or mode=='C' or mode=='S' or mode:sub(1,1)=='H' then
+        input('expand',1232,234)
+    end
     if mode=='G' then req=failures(req,select) end
     assert(reply(req,'select','Small'))
     if mode=='C' then
-        input('4x speed',1155,270)
+        input('4x speed',1150,445)
         assert(speed.override==4 and pilot.target()==select)
-        input('disable',1216,349); frames(12)
+        input('disable',1213,413); frames(12)
         assert(not pilot.enabled and not pilot.target() and not reply(req,'skip','Small',2))
         assert(not speed.request(4) and not speed.request(1) and speed.current()==2 and not speed.pending)
-        input('enable',1216,349)
+        input('enable',1216,355)
         local fresh=nextRequest(1,'blind')
         assert(not reply(req,'skip','Small',3) and not pilot.target())
         assert(reply(fresh,'select','Small') and pilot.target()==select)
-        input('disable',1216,349)
+        input('disable',1213,413)
         assert(not pilot.enabled and not pilot.target())
         input('select',center(select))
         wait('disabled hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)

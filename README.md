@@ -8,7 +8,7 @@ JimboPilot 是 Balatro（小丑牌）的游戏内 AI 助手。目标是在牌桌
 
 普通对局中已能手动调速、关闭和重新开启助手。连接建议源后，助手可以标出选盲按钮、要选的手牌和需要取消的误选。开发版还没有接入 AI，正常启动会显示“未连接建议源”，所有操作由玩家完成。
 
-在已有 Lovely 和 Steamodded 的[兼容环境](docs/features/speed.md)中，把仓库的 `JimboPilot/` 目录复制到 `Mods/` 下，确认目录内有 `JimboPilot.json` 和 `lovely.toml`。只安装这个目录。重启游戏，进入普通对局，在右侧选择 **4×**，点 **恢复原版** 即可回到自己的速度。
+在已有 Lovely 和 Steamodded 的[兼容环境](docs/features/speed.md)中，把仓库的 `JimboPilot/` 目录复制到 `Mods/` 下，确认目录内有 `JimboPilot.json` 和 `lovely.toml`。只安装这个目录。重启游戏，进入普通对局，点右侧面板的 **展开**，选择 **4×**。点 **恢复原版** 即可回到自己的速度。
 
 ## 计划中的功能
 
@@ -33,6 +33,7 @@ JimboPilot 是 Balatro（小丑牌）的游戏内 AI 助手。目标是在牌桌
 
 ## 文档
 
+- [面板、显示字段和快捷键](docs/features/panel.md)
 - [手动模式、选盲与手牌指引](docs/features/guidance.md)
 - [调速、等待状态与适用范围](docs/features/speed.md)
 - [开发与隔离客户端验证](docs/development.md)

@@ -26,7 +26,7 @@ local function step()
     assert(G.SETTINGS.GAMESPEED==2)
     if stage==0 then
         if G.STATE==G.STATES.MENU and not G.screenwipe and G.MAIN_MENU_UI then
-            stage=1
+            stage=-1
             G.FPS_CAP=24
             love.window.updateMode(1264,719,{fullscreen=false,vsync=0}); love.resize(1264,719)
             G.FUNCS.start_run(nil,{stake=1})
@@ -36,7 +36,7 @@ local function step()
     if G.STAGE~=G.STAGES.RUN then return end
     local state = G.STATE
     if stage==4 and state==G.STATES.DRAW_TO_HAND then
-        click('4x',1149,274)
+        click('4x',1135,443)
     elseif stage==5 and speed.pending==4 then
         assert(speed.current()==2)
         love.graphics.captureScreenshot('pending.png')
@@ -48,7 +48,10 @@ local function step()
     end
     stable=stable+1
     if stable<18 then return end
-    if stage==1 and state==G.STATES.BLIND_SELECT and G.blind_select then
+    if stage==-1 and state==G.STATES.BLIND_SELECT and G.blind_select then
+        click('expand',1217,235)
+        stage=1
+    elseif stage==1 and state==G.STATES.BLIND_SELECT and G.blind_select then
         assert(not speed.override and not speed.pending)
         click('blind',center(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button')))
     elseif state==G.STATES.SELECTING_HAND then
@@ -61,7 +64,7 @@ local function step()
             click('discard',center(G.buttons:get_UIE_by_ID('discard_button')))
         elseif stage==6 and speed.override==4 then
             assert(card.area~=G.hand and G.GAME.current_round.discards_left==discards-1 and not speed.pending)
-            click('restore',1218,274)
+            click('restore',1203,443)
         elseif stage==7 and not speed.override then
             local captured = io.open(dir..'captured')
             if not captured then return end
