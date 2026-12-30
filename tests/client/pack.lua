@@ -34,14 +34,15 @@ local function center(node)
     local x,y=g.transformPoint(node.VT.w/2,node.VT.h/2)
     g.pop(); g.pop(); return x,y
 end
-local function input(node,y,cancel)
+local function input(node,y,drag)
     local key=type(node)=='string'
-    local x=0
+    local x,tx,ty=0,920,490
+    if type(drag)=='table' then tx,ty=center(drag); tx=tx+19 end
     if type(node)=='table' then x,y=center(node) elseif not key then x=node end
     clicks=clicks+1
     note('window',clicks,key and node or x,y)
-    save('click'..clicks,JSON.encode({choice=key and node or 'click',x=x,y=y or 0,action=cancel and 'drag' or key and 'key' or 'click',
-        toX=920,toY=490,
+    save('click'..clicks,JSON.encode({choice=key and node or 'click',x=x,y=y or 0,action=drag and 'drag' or key and 'key' or 'click',
+        toX=tx,toY=ty,
         step=true,hold=.07,DISPLAY=os.getenv('DISPLAY'),XAUTHORITY=os.getenv('XAUTHORITY')}))
     wait('done '..clicks,function()
         local f=io.open(dir..'done'..clicks)
@@ -87,6 +88,7 @@ local function enter()
         start(self,args)
         G.GAME.dollars=40; level_up_hand(nil,'High Card',true,99)
         if suite=='History' then add_joker('c_hermit',nil,true) end
+        if suite=='Follow' or suite=='Take' then add_joker('c_sun',nil,true) end
         if spectral or suite=='Order' then
             for _,key in ipairs({'j_joker','j_juggler','j_sly'}) do add_joker(key,nil,true) end
         end
@@ -151,7 +153,10 @@ local function instrument(executor)
     function step.cancel()
         local active=step.status=='单步执行'
         cancel()
-        if active and step.status=='已停止' then state('revoked',gate.starts) end
+        if active and step.status=='已停止' then
+            gate.revoked=gate.ticket
+            state('revoked',gate.starts,gate.revoked)
+        end
     end
     function step.stop() stop(); state('stopped',gate.starts) end
     function step.wake(job)
@@ -230,7 +235,8 @@ local function instrument(executor)
         local native=G.FUNCS[name]
         G.FUNCS[name]=function(node,...)
             local c=node.config.ref_table
-            local action=name=='skip_booster' and 'pass' or c.area==G.shop_booster and 'open' or 'pick'
+            local action=name=='skip_booster' and 'pass' or c.area==G.shop_booster and 'open'
+                or c.area==G.consumeables and 'use' or 'pick'
             local old,count=c and c.area,G.GAME.round_scores.cards_purchased.amt
             gate.calls=gate.calls+1
             state('native in',action,c and c.ID,gate.calls)
@@ -240,6 +246,7 @@ local function instrument(executor)
             if gate.mask then gate.mask(); gate.mask=nil; gate.masked=true; state('receipt restored') end
             if action=='open' then assert(c.opening and c.area~=old and G.GAME.round_scores.cards_purchased.amt==count+1)
             elseif action=='pass' then assert(G.GAME.STOP_USE>0 and G.booster_pack)
+            elseif action=='use' then assert(c.area~=old and G.GAME.consumeable_usage.c_sun.count==1)
             else
                 assert(c.area~=old and G.CONTROLLER.locks.use)
                 if targetKey then assert(G.GAME.consumeable_usage[targetKey].count==1)
@@ -605,10 +612,59 @@ local function reorder(name)
     state('ordered',name,b.ID,c.ID,a.ID,pack.ID)
     shot(name..'-landed')
 end
+local function follow(pack)
+    local req=requests[#requests]
+    local item=G.consumeables.cards[1]
+    local order={kind='use',item=1,cards={1,2}}
+    assert(item.config.center.key=='c_sun' and reply(req,order)); frames(6)
+    local plan=assert(guide.plan())
+    local a,b,c=unpack(G.hand.cards)
+    local original={}
+    for _,card in ipairs(G.hand.cards) do original[card]=card.base.suit end
+    local starts=gate.starts
+    gate.action,gate.card='use',item
+    state('before drag',a.ID,b.ID,item.ID); shot('use')
+    local old=suite=='Take' and arm('first')
+    input(a,nil,c); frames(20)
+    state('after drag',a.ID,b.ID,#requests); shot('after')
+    assert(G.hand.cards[3]==a and G.hand.cards[1]==b and guide.plan()==plan and requests[#requests]==req)
+    assert(plan.targets[1]==a and plan.targets[2]==b and plan.marks[a] and plan.marks[b] and not plan.marks[c])
+    assert(not reply(req,{kind='pass'},2) and gate.calls==1 and item.area==G.consumeables)
+    if old then
+        assert(gate.revoked==old and gate.starts==starts+1)
+        gate.release(old); gate.hold=false
+    else assert(gate.starts==starts) end
+    input('F9'); assert(gate.starts==starts+(old and 2 or 1))
+    if old then gate.release(old) end
+    wait('inventory used',function() return speed.ready() and requests[#requests]~=req end)
+    local v=requests[#requests].view
+    assert(gate.calls==2 and not step.pending and not guide.plan() and #G.consumeables.cards==0)
+    assert(v.phase=='pack' and v.choices==req.view.choices and G.pack_cards.cards[1]==pack)
+    assert(#v.packs==1 and G.GAME.round_scores.cards_purchased.amt==1 and v.dollars==req.view.dollars)
+    local use=v.submissions[2]
+    assert(#v.submissions==2 and use.kind=='use' and use.key=='c_sun' and #use.cards==2)
+    for _,card in ipairs({a,b}) do
+        local found=false
+        for _,face in ipairs(use.cards) do
+            if face.rank==card.base.value and face.suit==original[card] then found=true end
+        end
+        assert(found)
+    end
+    for card,suit in pairs(original) do
+        state('effect',card.ID,suit,card.base.suit)
+        assert(card.area==G.hand and card.base.suit==((card==a or card==b) and 'Hearts' or suit))
+    end
+    -- The pack slides back on screen after the inventory effect settles.
+    wait('pack on screen',function()
+        local _,y=center(pack)
+        return y<love.graphics.getHeight() and math.abs(pack.VT.y-pack.T.y)<0.05
+    end)
+    shot('used'); click(pack); assert(gate.calls==2)
+end
 local function run()
     local routes={Normal={pick=true,pass=true,sun=true,remove=true,standard=true,double=true},Order={remove=true},
         Manual={pick=true,pass=true,sun=true,remove=true}, Guard={pick=true,sun=true}, History={sun=true},
-        Hold={pass=true},
+        Hold={pass=true}, Follow={remove=true}, Take={remove=true},
         Unclear={open=true,pick=true,pass=true,sun=true}, Window={pick=true,pass=true,sun=true,remove=true},
         Race={pick=true,pass=true,sun=true,remove=true}, Gold={terms=true,ankh=true,hex=true}}
     assert(routes[suite] and routes[suite][kind] and (rate==1 or rate==4) and (fps==12 or fps==24),'unknown pack scenario')
@@ -635,6 +691,7 @@ local function run()
     assert(quote.size==#v.areas.pack_cards.cards and quote.choices==v.choices)
     if suite=='History' then v.packs[1].card.key='changed'; v.packs[1].price=999 end
     local card,box=G.pack_cards.cards[1],G.booster_pack
+    if suite=='Follow' or suite=='Take' then return follow(card) end
     if suite=='Hold' then
         gate.action,gate.card='pass',nil
         local hold=dofile(os.getenv('HOME')..'/probe/hold.lua')

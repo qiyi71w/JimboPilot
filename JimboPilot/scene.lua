@@ -284,7 +284,7 @@ function scene.current(point,action)
         elseif name == 'consumeables' and point.useItem then
             if not scene.consume.inventory(point,area,list) then return false end
         elseif action and (action.shop and action.kind=='sell' and action.inventory==area
-            or action.pack and name=='hand') then
+            or point.pack and name=='hand' and (action.pack or action.kind=='use')) then
             for i,card in ipairs(list) do
                 if card.area~=area or point.members[card]~=revealed(card) then return false end
                 if area.cards[i]~=card then

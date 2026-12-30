@@ -229,6 +229,7 @@ run D-Hold_{reroll,leave}1-24 K-Hold_pass1-24
 run K-{Manual,Normal,Window}_{pick,pass,sun,remove}1-24
 run K-Normal_{double,standard}1-24 K-Guard_{pick,sun}1-24 K-History_sun1-24
 run K-Order_remove1-24
+run K-{Follow,Take}_remove1-24
 run K-Gold_{terms,ankh,hex}1-24
 run K-Unclear_{open,pick,pass,sun}1-24
 for sample in 1-24 4-24 4-12; do
@@ -242,6 +243,8 @@ done
 - 金注 `Gold_terms` 核对待选、确认时的租金与易腐轮数，分别改变租金和轮数，旧授权不得提交。`Gold_ankh` 和 `Gold_hex` 改变背面及正面小丑牌的永恒状态，核对请求、撤权和重新授权后的实际保留、移除、复制或版本变化。
 
 `K-Order_remove1-24` 在秘术包内分别移动小丑牌和手牌，再用倒吊人。每次移动和最后的使用各需一次新授权。核对 `move`、`ordered`、`effect targets` 和牌组后效：原第 1 张移到第 3 位，移除的是新顺序前两张。重排不花选取次数，也不重复扣包价。
+
+`Follow`、`Take` 在同一类包中改用库存太阳。手动把第一张目标拖到第三位后，原指引仍跟随同两张手牌。`Take` 在授权后才拖动，旧任务必须停止。再次单步只耗用库存太阳，核对目标花色、使用记录及剩余包内选择。
 
 ## 选盲、跳盲与回合收款
 

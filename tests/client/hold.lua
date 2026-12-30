@@ -21,7 +21,8 @@ return function(gate,requests,reply,refresh,input,wait,shot,note,order,alternati
             if held==1 then
                 assert(not reply(req,alternative,4) and not step.start())
                 note('late refused',node.ID,count,guide.status)
-                love.graphics.captureScreenshot('held-'..count..'.png')
+            elseif held==2 then
+                love.graphics.captureScreenshot('held-'..count..(cancel and '-cancel' or '-accept')..'.png')
             end
         end
         input(node,nil,cancel)
