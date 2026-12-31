@@ -7,12 +7,15 @@ long         a line without end
 exit         leave at once
 drop         agree, then leave a second later
 flood        agree and send a hundred messages in one go
+driven       agree, then note each message in `heard` and say each line that is added to `say`; the line `exit` leaves
 field=value  agree with that field of `ready` replaced; the value is JSON
 """
 import json
+import os
 from pathlib import Path
 import subprocess as sp
 import sys
+import threading
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -30,6 +33,30 @@ def hear():
     with (HERE / 'received').open('a', newline='\n') as f:
         print(m['op'], file=f)
     return m
+
+
+def listen():
+    for line in sys.stdin:
+        with (HERE / 'heard').open('a', encoding='utf-8', newline='\n') as f:
+            f.write(line)
+    os._exit(0)
+
+
+def obey(said):
+    """Only whole lines, and only those added since this start."""
+    text = ''
+    while True:
+        with (HERE / 'say').open(encoding='utf-8', newline='\n') as f:
+            f.seek(said)
+            text += f.read()
+            said = f.tell()
+        *lines, text = text.split('\n')
+        for line in lines:
+            if line == 'exit':
+                sys.stdout.flush()
+                os._exit(5)
+            print(line, flush=True)
+        time.sleep(.002)
 
 
 def main():
@@ -52,6 +79,12 @@ def main():
         time.sleep(3600)
     need = hear()['need']
     ready = dict(json.loads((HERE / 'manifest.json').read_bytes()), capabilities=need, start=number)
+    if act == 'driven':
+        (HERE / 'say').touch()
+        said = (HERE / 'say').stat().st_size
+        threading.Thread(target=listen, daemon=True).start()
+        tell('ready', **ready)
+        obey(said)
     if '=' in act:
         name, _, value = act.partition('=')
         ready[name] = json.loads(value)

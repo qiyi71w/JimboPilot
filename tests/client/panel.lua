@@ -93,7 +93,7 @@ if mode=='I' then
     input('toggle compact clock',1112,381+32)
     shot('compact-fields')
     input('view',1112,381)
-    input('toggle full record',1112,381+64)
+    input('toggle full speed',1112,381+64)
     shot('full-fields')
     input('controls',1091,514)
     input('zoom',1130,316,nil,'larger'); shot('zoom')

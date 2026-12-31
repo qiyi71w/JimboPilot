@@ -22,10 +22,12 @@ LOVELY = 'ccfed59e4d245b7802c684fc86708e0a937f584d6e07d1ecc11e8eae22f9fc1a'
 sys.path.insert(0, str(ROOT / 'tests/packages'))
 from install import install
 
-# What stands in the package folder for each case of route P: the scripted package's behaviour at each start,
+# What stands in the package folder for each case of routes P and A: the scripted package's behaviour at each start,
 # None for the adapter, nothing if there is no package.
-PACKAGES = dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=['half'], Long=['long'], Exit=['exit', 'exit', 'exit', 'ready'],
-                Quit=['ready'], Crash=['ready'])
+PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=['half'], Long=['long'], Exit=['exit', 'exit', 'exit', 'ready'],
+                       Quit=['ready'], Crash=['ready']),
+                A=dict.fromkeys(('Walk', 'Step', 'Sale', 'Empty', 'Other', 'Challenge', 'Endless')) |
+                dict.fromkeys(('Refuse', 'Break', 'Order', 'HangPage', 'HangAsk', 'Words', 'Move', 'Pass'), ['driven']))
 
 
 def play(window, steps, env):
@@ -151,22 +153,22 @@ def launch(args, case):
     if source.count(anchor) != 1:
         raise ValueError('Unexpected Steamodded boot sequence')
     driver = {'B': 'blind', 'S': 'step', 'Y': 'consume', 'D': 'shop', 'C': 'round', 'O': 'reorder', 'J': 'joint', 'K': 'pack',
-              'P': 'package', 'V': 'page'}.get(route, 'main')
+              'P': 'package', 'V': 'page', 'A': 'advice'}.get(route, 'main')
     probes = ['desktop', driver] if args.lovely else [driver]
     loader.write_text(source.replace(anchor, anchor + ''.join(f"\n    dofile(os.getenv('HOME')..'/probe/{name}.lua')" for name in probes)))
     if route == 'U' or (route == 'B' and mode == 'U'):
         shutil.copytree(ROOT / 'tests/extra', mods / 'ExtraHand')
     shutil.copy2(__file__, ev)
-    trial = dict(route=route, mode=mode, fps=int(fps), seed=args.seed, native=native)
-    package = route == 'P' and mode in PACKAGES
+    trial = dict(route=route, mode=mode, fps=int(fps), seed=args.seed, native=native, limit=args.limit)
+    package = mode in PACKAGES.get(route, ())
     notes = dict(trial, jobs=args.jobs, load=os.getloadavg())
     if args.lovely:
         if package:
-            notes.update(build=args.build, script=PACKAGES[mode])
+            notes.update(build=args.build, script=PACKAGES[route][mode])
         return windows(args, home, notes)
     (ev / 'trial.json').write_text(json.dumps(notes))
     if package:
-        install(args.build, profile, PACKAGES[mode])
+        install(args.build, profile, PACKAGES[route][mode])
     love = cache / 'squashfs-root'
     env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(data), XDG_CONFIG_HOME=str(home / 'config'),
                XDG_CACHE_HOME=str(home / 'cache'), XDG_RUNTIME_DIR=str(home), SDL_VIDEODRIVER='x11',
@@ -180,7 +182,7 @@ def launch(args, case):
         p = sp.Popen(cmd, cwd=home, env=env, stdout=log, stderr=sp.STDOUT, start_new_session=True)
         number = 1
         handles = {}
-        deadline = time.monotonic()+250
+        deadline = time.monotonic()+args.limit
         try:
             while p.poll() is None and time.monotonic() < deadline:
                 path = ev / f'click{number}'
@@ -241,11 +243,12 @@ def main():
     parser.add_argument('cases', nargs='+', help='route-mode-FPS, e.g. M-R-24 L-4-12')
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--seed', default='P2PILOT')
+    parser.add_argument('--limit', type=float, default=250, help='seconds a client may run; long routes need more')
     parser.add_argument('--game', type=Path, required=True, help='the game archive; for Windows the folder with Balatro.exe')
     parser.add_argument('--cache', type=Path, required=True)
     parser.add_argument('--runs', type=Path, required=True)
     parser.add_argument('--restart', type=Path, help='settings.jkr from an earlier isolated run')
-    parser.add_argument('--build', help='build 04 for the client\'s system, in its own spelling; for route P')
+    parser.add_argument('--build', help='build 04 for the client\'s system, in its own spelling; for routes P and A')
     parser.add_argument('--lovely', type=Path, help='the Lovely archive for Windows; runs the Windows client from WSL')
     parser.add_argument('--python', help='the Windows Python, as WSL names it')
     args = parser.parse_args()
@@ -253,8 +256,8 @@ def main():
         parser.error('Need the game archive and matching Steamodded')
     if args.lovely and not args.python:
         parser.error('--lovely needs --python')
-    if not args.build and any(c.startswith('P-') and c.split('-')[1] in PACKAGES for c in args.cases):
-        parser.error('Route P needs --build')
+    if not args.build and any(c.split('-')[1] in PACKAGES.get(c.split('-')[0], ()) for c in args.cases):
+        parser.error('Routes P and A need --build')
     args.runs.mkdir(parents=True, exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(lambda case: launch(args, case), args.cases))

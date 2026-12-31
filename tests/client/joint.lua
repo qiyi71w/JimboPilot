@@ -344,7 +344,7 @@ local function interrupt()
     panel('show'); panel(rate); panel('analyze'); local late=offer('play')
     panel('start'); old=ticket
     note('disconnect fixture'); guide.setSource(nil); frames(2)
-    assert(guide.status=='当前推理包不支持此难度' and not guide.plan())
+    assert(guide.status=='未连接建议源' and not guide.plan())
     input('key','F10'); assert(not speed.override and stops==3 and not late{protocol=1,revision=2})
     guide.setSource(source); frames(2); offer('play'); stale(old); frames(12)
     assert(grants==3 and sends==0)

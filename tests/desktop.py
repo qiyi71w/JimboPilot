@@ -116,9 +116,9 @@ class Window:
                     self.post(0x101, key, scan | 0xC0000000)
 
 
-def follow(ev, game, pid, window, handles):
+def follow(ev, game, pid, window, handles, limit):
     """Do what the driver asks until the client ends, or until it has to be ended."""
-    number, checked, deadline = 1, 0, time.monotonic() + 250
+    number, checked, deadline = 1, 0, time.monotonic() + limit
     while K.WaitForSingleObject(game, 20) == 258:
         if time.monotonic() > deadline:
             print('timeout')
@@ -164,7 +164,7 @@ def main():
     env.update(APPDATA=str(data), LOCALAPPDATA=str(root / 'local'), USERPROFILE=str(root / 'home'), HOME=root.as_posix(),
                TEMP=str(root / 'temp'), TMP=str(root / 'temp'), PATH=str(Path(env.get('SYSTEMROOT', r'C:\Windows')) / 'System32'),
                SDL_AUDIODRIVER='dummy', LOVELY_MOD_DIR=str(data / 'Balatro/Mods'))
-    env.update({'PROBE_' + k.upper(): str(trial[k]) for k in ('route', 'mode', 'fps', 'seed', 'native')})
+    env.update({'PROBE_' + k.upper(): str(trial[k]) for k in ('route', 'mode', 'fps', 'seed', 'native', 'limit')})
     block = C.create_unicode_buffer(''.join(f'{k}={v}\0' for k, v in sorted(env.items())) + '\0')
 
     name = f'JimboPilot_{os.getpid()}'
@@ -186,7 +186,7 @@ def main():
 
     handles = {}
     try:
-        follow(ev, game, started.pid, Window(desktop, started.pid), handles)
+        follow(ev, game, started.pid, Window(desktop, started.pid), handles, trial['limit'])
     finally:
         # This client only, by its own handle; others may be running. One that has ended keeps its exit code.
         K.TerminateProcess(game, 90)

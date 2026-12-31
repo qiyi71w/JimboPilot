@@ -245,7 +245,7 @@ function cases.scope()
     for _=1,20 do frame(5) end
     same(starts(), 0); same(service.text(), '当前推理包不支持此难度')
     wait(ready)
-    same(service.text(), '推理包已连接')
+    same(service.text(), nil)
     for _=1,20 do frame(false) end
     for _=1,20 do frame(5) end
     for _=1,20 do frame() end

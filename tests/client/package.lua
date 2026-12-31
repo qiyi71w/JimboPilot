@@ -102,7 +102,7 @@ local function urgent(label)
     step.wake=wake
     assert(pressed.f10.before=='单步执行' and pressed.f10.status=='已停止')
     frames(5); assert(G.STATE==G.STATES.BLIND_SELECT and G.GAME.round==0)
-    guide.setSource(nil)
+    guide.setSource(JimboPilot.advice.request,service.text)
     input('key','F8')
     assert(pressed.f8.from and not pressed.f8.enabled and not guide.enabled)
     shot(label..'-closed')
