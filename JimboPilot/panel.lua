@@ -8,7 +8,8 @@ local paper,gold,mint = {1,1,0.97},{1,0.81,0.28},{0.37,1,0.77}
 local red,grey,blue = {1,0.48,0.44},{0.77,0.86,0.86},{0.025,0.38,0.65}
 local panel = {base=base,gold=gold,mint=mint,red=red,unit=layout.unit,cancelDrag=layout.finish}
 local full,hidden,page,fieldView = false,false,'controls',1
-local fields = {'进度','计时','耗时','战绩','速度'}
+-- By their place in the saved settings. The fourth is kept for the results.
+local fields = {[1]='进度',[2]='计时',[3]='耗时',[5]='速度'}
 local starts=setmetatable({},{__mode='k'})
 local areas,used,hover,down = {},0
 local detailPage = 1
@@ -119,40 +120,27 @@ local function decision(plan,label)
         elseif label then
             text(label,16,83,100,19,paper,true)
             text(status,120,83,76,16,gold)
+        elseif guide.reason then
+            text(status,16,74,180,16,gold)
+            text(guide.reason,16,92,180,15,grey)
         else
-            local waiting=status=='等待就绪' or status=='等待建议' or status=='正在启动推理包' or status=='推理包已连接'
-            text(status,16,83,180,17,waiting and grey or gold)
+            local waiting=status=='等待就绪' or status=='等待建议' or status=='正在启动推理包'
+            text(status,16,83,180,17,guide.manual and paper or waiting and grey or gold)
         end
     elseif plan.kind=='reorder' then
         text(plan.label,16,83,70,17,paper,true)
         local prompt=plan.ready and (plan.from..(plan.from<plan.to and ' 右移至 ' or ' 左移至 ')..plan.to) or '等待就绪'
         text(prompt,87,83,75,16,plan.ready and grey or gold)
-        text(plan.index..'/'..#plan.steps,164,83,32,16)
-    elseif plan.pack then
-        local n=plan.targets and #plan.targets or 0
-        local prompt=not plan.ready and '等待就绪' or plan.cancel and '取消误选' or plan.pick==plan.item and plan.item and '待选'
-            or plan.pick and '还差 '..(n-plan.selected)..' 张' or '确认'
-        local color=not plan.ready and gold or plan.cancel and red or plan.pick and grey or mint
-        text(plan.label,15,83,n>0 and 82 or 111,17,paper,true)
-        text(prompt,n>0 and 100 or 129,83,65,16,color)
-        if n>0 then text(plan.selected..'/'..n,166,83,30,16,plan.selected==n and mint or grey) end
-    elseif plan.kind=='use' then
-        local n=#plan.targets
-        local prompt,color='点使用',mint
-        if not plan.ready then prompt,color='等待就绪',gold
+        if plan.steps[2] then text(plan.index..'/'..#plan.steps,164,83,32,16) end
+    elseif plan.pack or plan.shop or plan.kind=='use' then
+        local prompt,color='确认',mint
+        if not plan.ready then prompt,color='等待',gold
         elseif plan.cancel then prompt,color='取消误选',red
-        elseif plan.pick==plan.item then prompt,color='选消耗牌',grey
-        elseif plan.pick then prompt,color='还差 '..(n-plan.selected)..' 张',grey end
-        text(plan.label,16,83,82,17,paper,true)
-        text(prompt,100,83,65,16,color)
-        if n>0 then text(plan.selected..'/'..n,166,83,30,16,plan.selected==n and mint or grey) end
-    elseif plan.shop then
-        local sell=plan.kind=='sell'
-        local prompt=not plan.ready and '等待' or plan.cancel and '改选' or plan.pick and '待选' or '确认'
-        local color=not plan.ready and gold or plan.cancel and red or plan.pick and grey or mint
-        text(plan.label,15,83,sell and 94 or 137,17,paper,true)
-        text(prompt,sell and 111 or 155,83,sell and 29 or 40,16,color)
-        if sell then text('不可撤销',143,83,54,16,gold) end
+        elseif plan.pick and plan.pick.area==G.hand then prompt,color='还差 '..(#plan.targets-plan.selected)..' 张',grey
+        elseif plan.pick then prompt,color='待选',grey end
+        local wide=utf8.len(prompt)>2
+        text(plan.label,15,83,wide and 118 or 142,17,paper,true)
+        text(prompt,wide and 137 or 161,83,wide and 60 or 36,16,color)
     elseif not plan.targets then
         text(plan.label,16,83,180,19,paper,true)
     else
@@ -172,11 +160,13 @@ local function decision(plan,label)
     end
 end
 
-local function notice(compact)
+-- The open panel names the mode above; `alone` stands without it.
+local function notice(alone)
     if step.status=='单步执行' then
-        return love.window.hasFocus() and '单步执行  F10 停止' or '单步暂停  F10 停止'
-    elseif step.status=='已停止' and guide.status~='已停止' then return '已停止，手动操作'
-    elseif step.pending then return compact and '待确认，勿重复提交' or '等待游戏确认，请勿重复提交' end
+        if not love.window.hasFocus() then return '单步暂停  F10 停止' end
+        return alone and '单步执行  F10 停止' or 'F10 停止'
+    elseif step.status=='已停止' and guide.status~='已停止' then return '已停止'
+    elseif step.pending then return '等待游戏确认，请勿重复提交' end
 end
 
 local function summary(plan,label)
@@ -190,18 +180,16 @@ local function summary(plan,label)
         text(('%02d:%02d'):format(math.floor(seconds/60),seconds%60),142,52,58,17)
     end
     decision(plan,label)
-    local record=shown(view,4)
-    local message=notice(record)
+    local message=notice()
     if not message then
         if guide.saveFailed or layout.failed then message='设置未保存'
         elseif plan and plan.shop then message=plan.terms end
     end
-    if message then text(message,12,118,record and 106 or 188,16,gold)
-    elseif guide.hint then text(guide.hint,12,118,record and 106 or 188,16,grey) end
-    if record then text('战绩 暂不可用',123,118,77,16,grey) end
+    if message then text(message,12,118,188,16,gold)
+    elseif guide.hint then text(guide.hint,12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
-    elseif shown(view,3) and (plan or label) and guide.elapsed then
+    elseif shown(view,3) and (plan or label or guide.manual) and guide.elapsed then
         text(('耗时 %.2f 秒'):format(guide.elapsed),12,141,90,16,grey)
     end
     if shown(view,5) then
@@ -228,9 +216,13 @@ end
 
 local function fieldSettings()
     button('view',fieldView==1 and '精简字段' or '完整字段',10,156,94,blue)
-    for i,name in ipairs(fields) do
-        local on=shown(fieldView,i)
-        button(i,name..(on and ' 开' or ' 关'),10+(i%2)*98,156+math.floor(i/2)*32,94,on and mint)
+    local place=1
+    for i=1,5 do
+        if fields[i] then
+            local on=shown(fieldView,i)
+            button(i,fields[i]..(on and ' 开' or ' 关'),10+(place%2)*98,156+math.floor(place/2)*32,94,on and mint)
+            place=place+1
+        end
     end
     text('点左上角切换要设置的视图',12,266,188,16,grey)
 end
@@ -246,6 +238,7 @@ local function rows(d)
             i=j
         end
     end
+    for i,line in ipairs(d.lines or {}) do lines[i]=line end
     if d.score then add('评分 '..d.score) end
     if d.simulations then add('推演 '..d.simulations..' 次') end
     if d.seconds then add('推演耗时 '..d.seconds..' 秒') end
@@ -257,64 +250,39 @@ local function rows(d)
     return lines
 end
 local pages=setmetatable({},{__mode='k'})
-local function selectionHint(plan)
-    if not plan.ready then return '等待就绪' end
+-- Where the next click goes, for a table without markers. The status names
+-- the places of a card to be moved.
+local buttons={select='b_select',skip='b_skip_blind',cash='b_cash_out',open='b_open',pass='b_skip',use='b_use'}
+local function direction(plan)
+    if not plan.ready or plan.kind=='reorder' then return end
     local card=plan.cancel or plan.pick
-    if not card then return end
-    if guide.visible then
-        if plan.cancel then return plan.pack and '先取消误选' or '取消红叉标出的牌' end
-        return '选择金框标出的牌'
+    if card then
+        local area=card.area
+        local unit=area==G.hand and '张手牌' or area==G.jokers and '张小丑牌' or area==G.consumeables and '张消耗牌'
+            or area==G.shop_booster and '个卡包' or area==G.pack_cards and '张包内牌' or '件商品'
+        for i,c in ipairs(area.cards) do
+            if c==card then return (plan.cancel and '取消选择' or '选择')..'第 '..i..' '..unit end
+        end
+        return
     end
-    local action=plan.cancel and '取消选择' or '选择'
-    local unit=card.area==G.hand and '张手牌' or plan.kind=='open' and '个卡包' or '张包内牌'
-    for i,c in ipairs(card.area.cards) do
-        if c==card then return action..'第 '..i..' '..unit end
-    end
+    local key=buttons[plan.kind] or plan.kind=='pick' and (plan.targets and 'b_use' or 'b_select')
+    return '点击“'..(key and localize(key) or plan.buttonLabel or plan.label)..'”'
 end
 
 local function details(plan)
-    local d=plan and plan.details
-    if not d and plan and plan.pack then
-        text(plan.label,12,175,188,17)
-        text(plan.kind=='open' and '余额 $'..G.GAME.dollars or '还可选择 '..plan.pack.choices..' 次',12,199,188,16)
-        local hint=selectionHint(plan) or guide.visible and '点击金框中的按钮'
-            or plan.kind=='pass' and '点击跳过按钮' or plan.kind=='open' and '点击打开按钮'
-            or '点击所选牌下方的按钮'
-        text(hint,12,223,188,17)
-        return
-    end
-    if not d and plan and plan.kind=='use' then
-        local nextStep=not plan.ready and '等待就绪' or plan.cancel and '取消多选的手牌'
-            or plan.pick==plan.item and '选择库存中的消耗牌' or plan.pick and '继续选择手牌' or '点击使用按钮'
-        text(nextStep,12,197,188,17)
-        if plan.warning then text(plan.warning,12,222,188,16,gold) end
-        return
-    end
+    local d=plan and plan.details or guide.manual
     if not d then
-        if plan and plan.kind=='reorder' then
-            text(plan.ready and ('第 '..plan.from..' 位拖到第 '..plan.to..' 位') or '等待就绪',12,197,188,17)
-            return
-        end
-        if plan and plan.shop then
-            text(plan.label,12,175,188,17)
-            text('余额 $'..G.GAME.dollars..'   下限 $'..G.GAME.bankrupt_at,12,199,188,16)
-            text(not plan.ready and '等待就绪' or plan.cancel and '先取消误选' or plan.pick and '选中目标牌'
-                or '点击'..plan.buttonLabel,12,223,188,17)
-            return
-        end
-        local step=plan and (not plan.ready and '等待就绪'
-            or plan.kind=='cash' and '点击'..localize('b_cash_out')..'按钮'
-            or plan.kind=='select' and '点击选择按钮'
-            or plan.kind=='skip' and '点击跳过盲注按钮'
-            or selectionHint(plan) or '点击'..plan.label..'按钮')
-        if step then text(step,12,197,188,17) end
+        local where=plan and not guide.visible and direction(plan)
+        if where then text(where,12,197,188,17) end
         return
     end
     if not pages[d] then pages[d],detailPage=rows(d),1 end
     local detailRows=pages[d]
-    local count=math.ceil(#detailRows/4)
-    for i=1,4 do
-        local line=detailRows[(detailPage-1)*4+i]
+    -- The fifth row takes the place of the page buttons.
+    local size=#detailRows<=5 and 5 or 4
+    local count=math.ceil(#detailRows/size)
+    for i=1,size do
+        local line=detailRows[(detailPage-1)*size+i]
         if line then text(line,14,145+i*23,184,16,paper,true) end
     end
     if count>1 then
@@ -376,7 +344,7 @@ function panel.draw(plan,held)
     g.translate(left,top); g.scale(scale)
     if not guide.enabled or hidden then
         button(guide.enabled and 'restore' or 'open',guide.enabled and '显示面板' or '开启助手',0,0,110,blue)
-        local message=guide.enabled and notice()
+        local message=guide.enabled and (notice(true) or guide.reason and guide.hint)
         if message then
             local top=guide.visible and -78 or -40
             area('body',-86,top,192,32)

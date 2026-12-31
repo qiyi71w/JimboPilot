@@ -5,7 +5,7 @@ local now = love.timer.getTime
 local STARTUP, WINDOW, FAULTS = 90, 600, 3
 local folder = 'JimboPilot/packages/'..record.identity.package
 local platform = jit.os:lower()..'-'..jit.arch
-local service = {}
+local service = {protocol=record.protocol}
 local handle, deadline, listener, unsupported
 local listeners, faults = {}, {}
 local endings = {closed='推理包意外退出', overlong='推理包应答过长', failed='推理包无法启动'}
@@ -64,7 +64,7 @@ function service.fault(reason)
     if not handle then return end
     local old = handle
     handle, deadline = nil, nil
-    service.state, service.version = nil, nil
+    service.state = nil
     for _,f in ipairs(listeners) do f(reason) end
     pipe.stop(old)
     local t = now()
@@ -131,7 +131,7 @@ local function agree(m)
     end
     local reason = mismatch(m)
     if reason then return service.fault(reason) end
-    service.state, service.version, deadline = 'ready', m.package, nil
+    service.state, deadline = 'ready', nil
     service.reason, service.hint = nil, nil
 end
 
@@ -160,12 +160,12 @@ function service.update(stake)
     if stake and not unsupported and not handle and not service.stopped then start() end
 end
 
--- What the panel says: the state or the reason, and what comes next.
+-- Why the package cannot be asked now, and what comes next if that needs
+-- saying. Nil when it can.
 function service.text()
-    if unsupported then return '当前推理包不支持此难度', '可以继续手动游戏' end
+    if unsupported then return '当前推理包不支持此难度' end
     if service.reason then return service.reason, service.hint end
-    if service.state == 'ready' then return '推理包已连接', service.version end
-    return '正在启动推理包', '可以先手动操作'
+    if service.state ~= 'ready' then return '正在启动推理包' end
 end
 
 return service

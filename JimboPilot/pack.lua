@@ -114,7 +114,6 @@ function pack.bind(point,a)
     if a.kind=='pass' then
         if a.slot or a.cards or a.area or not point.skipShown or point.skip.config.button~='skip_booster' then return end
         plan.label,plan.gate,plan.confirm='跳过卡包',pass,point.skip
-        plan.warning='放弃剩余 '..point.choices..' 次选择'
         return plan
     end
     local buying=a.kind=='open'
@@ -142,6 +141,13 @@ function pack.bind(point,a)
     return plan
 end
 
+-- After a consumable is used the pack slides out and back in. Its skip
+-- button answers before it is back where a player can see it.
+local function still(box)
+    local a=box.alignment
+    return a.prev_offset.y==a.offset.y and math.abs(box.VT.y-box.T.y)<.02 and math.abs(box.velocity.y)<.02
+end
+
 local function control(plan,box,ready)
     if not box or box.REMOVED or not box.UIRoot or plan.box and box~=plan.box then return '卡包按钮已失效' end
     local node,shown=shop.locate(box.UIRoot,plan.gate,box.states.visible)
@@ -151,6 +157,7 @@ local function control(plan,box,ready)
         or plan.item and (box.parent~=plan.item or node.config.ref_table~=plan.item)
         or node.config.button and node.config.button~=button then return '卡包按钮已失效' end
     plan.box,plan.confirm=box,node
+    if plan.kind=='pass' then ready=ready and still(box) end
     if ready and shown and node.config.button and node.VT.w>0 and node.VT.h>0 and not node.disable_button
         and box.states.collide.can and node.states.click.can and node.states.collide.can and not node.under_overlay
         and (not node.last_clicked or node.last_clicked+0.1<G.TIMERS.REAL)
@@ -185,6 +192,17 @@ function pack.refresh(plan,ready)
         local states=nextCard.states
         plan.ready=ready and states.visible and states.click.can and states.collide.can and nextCard.area:can_highlight(nextCard)
     end
+end
+
+-- What the skip button does for a player without advice. Nil while it is
+-- still on its way.
+local probe={kind='pass',gate=pass}
+function pack.skippable()
+    local box=G.booster_pack
+    if not box or not still(box) then return end
+    probe.box,probe.confirm=nil,nil
+    pack.refresh(probe,true)
+    return probe.ready
 end
 
 function executor.begin(plan)

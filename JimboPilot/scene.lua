@@ -245,6 +245,12 @@ function scene.current(point,action)
     return scene.consume.current(point)
 end
 
+-- While cards are played from the hand, scene.current follows them to any
+-- place. An answer in words names places, so it ends with the order it names.
+function scene.moved(point)
+    for i,card in ipairs(point.areas.hand or {}) do if G.hand.cards[i] ~= card then return true end end
+end
+
 -- A flip changes the face at once and the picture halfway through.
 local function turning()
     for _,name in ipairs(areas) do
