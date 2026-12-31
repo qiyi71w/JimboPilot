@@ -285,6 +285,8 @@ local function settlement()
     local g,r=G.GAME,G.GAME.current_round
     note('settled',G.STATE,speed.current(),speed.pending,g.chips,r.hands_left,r.discards_left)
     assert(not step.pending and not speed.pending and speed.current()==(cut and 2 or switched and nextRate or rate))
+    -- The next request takes a second quiet frame.
+    assert(#requests==1); frames(1)
     assert(not oldReply{protocol=1,revision=2} and #requests==2)
     assert(g.round_scores.cards_played.amt==(discard and 0 or n) and g.round_scores.cards_discarded.amt==(discard and n or 0))
     if not cash then
