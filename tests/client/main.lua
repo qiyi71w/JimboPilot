@@ -356,10 +356,10 @@ local function step(dt)
             if mode=='X' and index==5 then assert(changed==4 and not speed.override) end
         end
         if route=='U' then
-            assert(G.GAME.round_resets.hands==5 and speed.reason)
+            assert(G.GAME.round_resets.hands==5 and JimboPilot.guidance.status=='模组未验证')
             for _,v in ipairs({1,4}) do
                 local accepted=speed.request(v)
-                note('extra-rule',G.GAME.round_resets.hands,speed.reason,v,accepted,speed.current(),speed.pending)
+                note('extra-rule',G.GAME.round_resets.hands,JimboPilot.guidance.status,v,accepted,speed.current(),speed.pending)
                 assert(not accepted and not speed.override and not speed.pending and speed.current()==native)
             end
             love.graphics.captureScreenshot('unsupported.png')

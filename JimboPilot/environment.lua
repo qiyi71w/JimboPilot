@@ -1,4 +1,5 @@
--- What guidance and single steps were checked with. Speed has a gate of its own.
+-- What guidance, single steps and speeds were checked with. 1x and 4x passed
+-- their comparison with the native game on both platforms listed here.
 local environment = {}
 local major, minor = love.getVersion()
 local verifiedVersion = G.VERSION == '1.0.1o-FULL' and major == 11 and minor == 5

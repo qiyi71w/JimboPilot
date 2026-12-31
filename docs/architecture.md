@@ -6,8 +6,8 @@ JimboPilot 是运行在游戏进程里的 Lua 模组。推理由另一个本地�
 
 | 文件 | 职责 |
 | --- | --- |
-| `environment.lua` | 核对游戏、LÖVE、Lovely、Steamodded 版本和其他模组。符合就能用指引和单步 |
-| `speed.lua` | 临时倍率。每个平台与原版对照通过后才开放，目前只有 Linux x64 |
+| `environment.lua` | 核对系统、游戏、LÖVE、Lovely、Steamodded 版本和其他模组。符合就能用指引、单步和调速。增加平台前，先与原版对照验证倍率 |
+| `speed.lua` | 临时倍率，提供 1×、4× 和恢复原版 |
 | `scene.lua` 及各决策模块 | 读取局面，把建议绑定到牌桌上的真实对象 |
 | `guidance.lua` | 向建议源请求建议，复核并给出当前指引 |
 | `step.lua` | 一次性授权，执行、停止和接管 |

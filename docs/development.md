@@ -105,6 +105,8 @@ winrun --build "$WINPACKAGE" P-Step-24
 - 每次运行复制一份游戏和加载器，并使用自己的 `APPDATA`、`LOCALAPPDATA`、`USERPROFILE` 和 `TEMP`。存档目录名含中文和空格。
 - 可以同时运行多个客户端，用 `--jobs` 指定数量，或分别启动多个 `launch.py`。每个客户端有自己的目录、档案、桌面和推理进程，结束时只清理自己启动的进程。
 - `evidence/host.log` 记录投递的输入。游戏内截图在 `游戏 数据/Balatro/` 下。Windows 上没有操作前后的整窗截图。
+- 倍率对照沿用[隔离客户端](#隔离客户端)的路线和命令，把 `run` 换成 `winrun`，`RUNS` 换成 `WINRUNS`。参照只取 Windows 的原生运行，不与 Linux 轨迹互比。计时时加 `--jobs 1`，不要同时跑其他重负载任务。
+- `--restart` 使用的设置在该次运行的 `游戏 数据/Balatro/settings.jkr`。
 - 没有显示出来的桌面上，窗口得不到焦点，指针位置也会在每次投递后归零。`tests/client/desktop.lua` 因此固定报告有焦点，并保留最后一次投递的位置。真实鼠标、键盘、失焦和前台窗口切换要在玩家桌面上另行检查，用到失焦的用例不能在这里运行。
 
 ## 推理包进程

@@ -3,9 +3,6 @@
 local environment = ...
 local speed = {}
 local run
--- Each platform opens after its own comparison with the native game.
-local verified = jit.os == 'Linux'
-local supported = environment.supported and verified
 
 local function playing()
     return G.STAGE == G.STAGES.RUN and G.GAME and not G.GAME.challenge
@@ -96,7 +93,7 @@ end
 function speed.request(value)
     if value ~= 'native' and value ~= 1 and value ~= 4 then return false end
     if value ~= 'native' and not JimboPilot.guidance.enabled then return false end
-    if not supported or not playing() or run ~= G.GAME then return false end
+    if not environment.supported or not playing() or run ~= G.GAME then return false end
     if value == (speed.override or 'native') then
         speed.pending = nil
     elseif speed.ready() then
@@ -111,6 +108,5 @@ function speed.restore()
     return speed.request('native')
 end
 
-speed.supported = supported
-if not supported then speed.reason = environment.reason or '倍率未验证' end
+speed.supported = environment.supported
 return speed

@@ -201,7 +201,6 @@ end
 function cases.Step()
     run(8)
     wait('connected',connected,90)
-    note('speed',speed.supported,speed.reason)
     local requests={}
     guide.setSource(function(_,reply) requests[#requests+1]=reply end)
     input('key','F1')
@@ -218,7 +217,6 @@ function cases.Step()
     wait('played',function() return round.hands_left==hands-1 end)
     wait('settled',function() return requests[3] end)
     assert(a.area~=G.hand and b.area~=G.hand and round.hands_left==hands-1 and #G.hand.highlighted==0)
-    assert(speed.supported==(jit.os=='Linux') and (speed.supported or speed.reason=='倍率未验证' and not speed.request(4)))
     shot('stepped')
     processes()
 end

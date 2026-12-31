@@ -205,7 +205,7 @@ local function summary(plan,label)
         text(('耗时 %.2f 秒'):format(guide.elapsed),12,141,90,16,grey)
     end
     if shown(view,5) then
-        text(environment.supported and speed.reason or (speed.override and '速度 ' or '原版 ')..speed.current()..'×',106,141,94,16,grey)
+        text((speed.override and '速度 ' or '原版 ')..speed.current()..'×',106,141,94,16,grey)
     end
 end
 
