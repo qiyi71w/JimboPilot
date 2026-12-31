@@ -1,17 +1,6 @@
 local round = {}
 local executor = {}
 
--- Defeat clears the active blind before the cash button appears. Keep the
--- public score requirement and paid blind bonus with the board that shows them.
-local evaluation = setmetatable({},{__mode='k'})
-local evaluate = G.FUNCS.evaluate_round
-function G.FUNCS.evaluate_round(...)
-    local g = G.GAME
-    local won = g.chips >= g.blind.chips
-    evaluation[G.round_eval] = {required=won and g.blind.chips or nil,reward=won and g.blind.dollars or 0}
-    return evaluate(...)
-end
-
 local function clickable(node)
     return node.UIBox.states.collide.can and node.states.click.can and node.states.collide.can and not node.under_overlay
         and (not node.last_clicked or node.last_clicked + 0.1 < G.TIMERS.REAL)
@@ -69,8 +58,6 @@ function round.capture(point)
     if point.phase == 'cash' then
         point.payout = G.GAME.current_round.dollars
         point.score = G.GAME.chips
-        local result = evaluation[G.round_eval]
-        if result then point.required, point.reward = result.required, result.reward end
         local reason = cashButton(point)
         if reason then return reason end
         if not clickable(point.cash) then return '等待就绪' end
@@ -80,7 +67,6 @@ function round.capture(point)
     local g, r = G.GAME, G.GAME.round_resets
     point.choices = {}
     point.blindAnte, point.scaling = r.blind_ante, g.starting_params.ante_scaling
-    local amount = get_blind_amount(point.blindAnte)
     for name,state in pairs(r.blind_states) do
         if state ~= 'Hide' then
             local key = r.blind_choices[name]
@@ -90,7 +76,7 @@ function round.capture(point)
             local row = (state == 'Select' or state == 'Upcoming') and box and not box.REMOVED
                 and box:get_UIE_by_ID('tag_container')
             point.choices[name] = {key=key,state=state,rule=blind,mult=blind.mult,
-                row=row,tagDollars=tagDollars(row),required=amount*blind.mult*point.scaling,reward=reward(name,blind)}
+                row=row,tagDollars=tagDollars(row),reward=reward(name,blind)}
         end
     end
     point.tag = point.skip and point.skip.config.ref_table

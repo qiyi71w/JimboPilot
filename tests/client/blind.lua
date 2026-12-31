@@ -33,9 +33,9 @@ local function input(choice,x,y,hold,gesture,toX,toY)
     windowInput(clicks,{choice=choice,x=x,y=y,hold=hold,action=hold and 'key' or gesture or 'click',toX=toX,toY=toY},'done '..choice)
 end
 local function source(view,reply)
-    note('request',#requests+1,view.phase,view.blind)
+    note('request',#requests+1,view.state,view.blind_on_deck)
     requests[#requests+1]={view=view,reply=reply}
-    save('request'..#requests..'.json',JSON.encode(view))
+    save('request'..#requests..'.json',JimboPilot.page.encode(view))
 end
 local function reply(req,kind,blind,revision,version)
     local ok=req.reply({protocol=version or 1, revision=revision or 1, action={kind=kind,blind=blind}})
@@ -71,9 +71,12 @@ local function press(button,id)
     frames(15)
     input(button,center(target))
 end
-local function nextRequest(count,phase)
-    wait(phase,function() return #requests>count and requests[#requests].view.phase==phase end)
+local function nextRequest(count,state)
+    wait(state,function() return #requests>count and requests[#requests].view.state==state end)
     return requests[#requests]
+end
+local function rule(req,name,disabled)
+    return req.view.blind.name==name and req.view.blind.disabled==disabled
 end
 local function profile(i)
     press('profile_select')
@@ -101,10 +104,10 @@ local function resumeHand(fresh,hand)
         assert(#requests==count and not pilot.target())
         press('continue_unlock')
     end
-    local resumed=nextRequest(count,'hand')
+    local resumed=nextRequest(count,'SELECTING_HAND')
     shot('continued')
-    assert(cards~=G.hand.cards and same(hand.view.areas.hand,resumed.view.areas.hand))
-    assert(same(resumed.view.activeBlind,hand.view.activeBlind))
+    assert(cards~=G.hand.cards and same(hand.view.hand,resumed.view.hand))
+    assert(same(resumed.view.blind,hand.view.blind))
     return resumed
 end
 local function lifecycle(req,select)
@@ -115,15 +118,14 @@ local function lifecycle(req,select)
     wait('menu return',function() return pilot.target()==select end)
     local count,game=#requests,G.GAME
     input('r',0,0,1.4)
-    local fresh=nextRequest(count,'blind')
+    local fresh=nextRequest(count,'BLIND_SELECT')
     assert(G.GAME~=game and same(req.view,fresh.view) and not reply(req,'skip','Small',2))
     assert(not pilot.target())
     input('select',center(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button')))
-    local hand=nextRequest(count+1,'hand')
+    local hand=nextRequest(count+1,'SELECTING_HAND')
     local resumed=resumeHand(fresh,hand)
-    assert(same(resumed.view.activeBlind,{key='bl_small',disabled=false}))
-    assert(resumed.view.historyScope=='observed' and same(resumed.view.history,{{phase='hand',round=1,ante=1,blind='Small'}}))
-    assert(same(resumed.view.blindProgress,{Small='Current',Big='Upcoming',Boss='Upcoming'}))
+    assert(rule(resumed,'Small Blind',false))
+    assert(same(resumed.view.blind_states,{Small='Current',Big='Upcoming',Boss='Upcoming'}))
     press('run_info','run_info_button')
     press('change_tab','tab_but_'..localize('b_blinds'))
     frames(12); shot('public-blinds')
@@ -138,7 +140,7 @@ end
 local function analyze()
     local n=#requests
     input('analyze')
-    return nextRequest(n,'blind')
+    return nextRequest(n,'BLIND_SELECT')
 end
 local function blindPair(req)
     local g=G.GAME
@@ -223,7 +225,7 @@ local function closeDuringDraw()
     -- The source is silent: each changed selection supersedes the pending
     -- observation. Freeze the request count at the last hand before closing.
     count=#requests
-    for i=1,5 do assert(requests[count].view.areas.hand.cards[i].selected) end
+    for i=1,5 do assert(requests[count].view.hand[i].highlighted==i) end
     input('discard',center(G.buttons:get_UIE_by_ID('discard_button')))
     wait('drawing',function() return G.STATE==G.STATES.DRAW_TO_HAND end)
     local before=releases
@@ -252,55 +254,55 @@ local function shop(req)
     local card=G.hand.cards[1]
     local count=#requests
     card:flip()
-    local hidden=nextRequest(count,'hand')
-    assert(same(hidden.view.areas.hand.cards[1],{unknown=true,selected=false}))
+    local hidden=nextRequest(count,'SELECTING_HAND')
+    assert(same(hidden.view.hand[1],{unknown=true,highlighted=false,forced_selection=false}))
     wait('face concealed',function() return card.sprite_facing=='back' end)
     frames(6)
-    local base=card.base
-    card.base=G.hand.cards[2].base
-    assert(card.base~=base)
+    -- Which unseen card lies here is hidden. That it is one of them is not.
+    local other=G.deck.cards[1]
+    card.base,other.base=other.base,card.base
     count=#requests
     input('analyze')
-    assert(same(hidden.view,nextRequest(count,'hand').view))
-    card.base=base
+    assert(same(hidden.view,nextRequest(count,'SELECTING_HAND').view))
+    card.base,other.base=other.base,card.base
     count=#requests
     card:flip()
-    local shown=nextRequest(count,'hand')
-    assert(same(shown.view.areas.hand,req.view.areas.hand))
+    local shown=nextRequest(count,'SELECTING_HAND')
+    assert(same(shown.view.hand,req.view.hand))
     note('hidden hand pair equal, face revealed')
     count=#requests
     G.hand:remove_card(card); G.hand:emplace(card,'front')
-    local replaced=nextRequest(count,'hand')
+    local replaced=nextRequest(count,'SELECTING_HAND')
     assert(not shown.reply({protocol=1,revision=1}) and replaced~=shown)
     frames(12); input('card',center(G.hand.cards[1]))
     count=#requests; input('analyze')
-    local selected=nextRequest(count,'hand')
-    assert(selected.view.areas.hand.cards[1].selected)
+    local selected=nextRequest(count,'SELECTING_HAND')
+    assert(selected.view.hand[1].highlighted==1)
     count=#requests
     input('play',center(G.buttons:get_UIE_by_ID('play_button')))
-    nextRequest(count,'cash'); count=#requests
+    nextRequest(count,'ROUND_EVAL'); count=#requests
     press('cash_out')
-    local store=nextRequest(count,'shop')
-    assert(store.view.areas.shop_jokers.cards[1].cost==G.shop_jokers.cards[1].cost)
+    local store=nextRequest(count,'SHOP')
+    assert(store.view.shop_jokers[1].cost==G.shop_jokers.cards[1].cost)
     count=#requests
     press('reroll_shop')
-    local refresh=nextRequest(count,'shop')
-    assert(not store.reply({protocol=1,revision=1}) and refresh.view.dollars==store.view.dollars-store.view.rerollCost)
-    assert(not same(refresh.view.areas.shop_jokers,store.view.areas.shop_jokers))
+    local refresh=nextRequest(count,'SHOP')
+    assert(not store.reply({protocol=1,revision=1}) and refresh.view.dollars==store.view.dollars-store.view.reroll_cost)
+    assert(not same(refresh.view.shop_jokers,store.view.shop_jokers))
     count=#requests; press('toggle_shop')
-    local next=nextRequest(count,'blind')
-    assert(next.view.blind=='Big' and not refresh.reply({protocol=1,revision=1}))
+    local next=nextRequest(count,'BLIND_SELECT')
+    assert(next.view.blind_on_deck=='Big' and not refresh.reply({protocol=1,revision=1}))
     assert(reply(next,'select','Big') and pilot.target()==G.blind_select_opts.big:get_UIE_by_ID('select_blind_button'))
     shot('after-shop')
 end
 local function bossRules(req,n)
-    local first=nextRequest(n,'hand')
+    local first=nextRequest(n,'SELECTING_HAND')
     frames(12)
     local resumed=resumeHand(req,first)
     local blind=G.GAME.blind
-    note('resumed live blind',blind.config.blind.key,#requests,JSON.encode(resumed.view.activeBlind))
-    assert(blind.config.blind.key=='bl_psychic' and resumed.view.blind=='Boss')
-    assert(same(resumed.view.activeBlind,{key='bl_psychic',disabled=false}))
+    note('resumed live blind',blind.config.blind.key,#requests,resumed.view.blind.name)
+    assert(blind.config.blind.key=='bl_psychic' and resumed.view.blind_on_deck=='Boss')
+    assert(rule(resumed,'The Psychic',false))
     local function play(request,rev)
         return request.reply{protocol=1,revision=rev,action={kind='play',cards={1}}}
     end
@@ -311,21 +313,21 @@ local function bossRules(req,n)
     assert(pilot.target()==button)
     shot('one-card')
     input('play',center(button))
-    local scored=nextRequest(count,'hand')
-    assert(scored.view.score==0 and scored.view.hands==resumed.view.hands-1)
+    local scored=nextRequest(count,'SELECTING_HAND')
+    assert(scored.view.chips==0 and scored.view.hands_left==resumed.view.hands_left-1)
     assert(play(scored,1) and pilot.plan())
     count=#requests
     blind:set_blind(G.P_BLINDS.bl_eye,false,true)
     assert(not play(scored,2) and not pilot.plan())
-    local changed=nextRequest(count,'hand')
-    assert(same(changed.view.activeBlind,{key='bl_eye',disabled=false}))
-    assert(changed.view.required==scored.view.required and changed.view.blind==scored.view.blind)
+    local changed=nextRequest(count,'SELECTING_HAND')
+    assert(rule(changed,'The Eye',false))
+    assert(changed.view.blind.chips==scored.view.blind.chips and changed.view.blind_on_deck==scored.view.blind_on_deck)
     assert(play(changed,1) and pilot.plan())
     count=#requests
     blind:disable()
     assert(not play(changed,2) and not pilot.plan())
-    local disabled=nextRequest(count,'hand')
-    assert(same(disabled.view.activeBlind,{key='bl_eye',disabled=true}))
+    local disabled=nextRequest(count,'SELECTING_HAND')
+    assert(rule(disabled,'The Eye',true))
     assert(play(disabled,1) and pilot.plan())
     shot('disabled-rule')
 end
@@ -335,11 +337,15 @@ local function ending(req)
         assert(reply(req,'skip',name) and pilot.target()==skip)
         local count=#requests
         frames(12); input('skip '..name,center(skip))
-        local fresh=nextRequest(count,'blind')
-        assert(not reply(req,'select',name,2) and fresh.view.blind~=name)
+        local fresh=nextRequest(count,'BLIND_SELECT')
+        assert(not reply(req,'select',name,2) and fresh.view.blind_on_deck~=name)
+        assert(fresh.view.blind_states[name]=='Skipped')
         req=fresh
     end
-    assert(same(req.view.actions,{'select'}) and req.view.blind=='Boss')
+    local count=#requests
+    assert(req.view.blind_on_deck=='Boss' and not reply(req,'skip','Boss') and pilot.status=='建议不可用')
+    pilot.analyze()
+    req=nextRequest(count,'BLIND_SELECT')
     local boss=G.blind_select_opts.boss:get_UIE_by_ID('select_blind_button')
     assert(reply(req,'select','Boss') and pilot.target()==boss)
     frames(30); assert(pilot.target()==boss and G.GAME.skips==2 and G.GAME.round==0)
@@ -347,14 +353,14 @@ local function ending(req)
     input('boss',center(boss))
     if mode=='HB' then return bossRules(req,n) end
     for i=1,(mode=='V' and 1 or 4) do
-        local hand=nextRequest(n,'hand')
-        local rule={key=mode=='V' and 'bl_final_vessel' or 'bl_psychic',disabled=false}
-        assert(same(hand.view.activeBlind,rule))
+        local hand=nextRequest(n,'SELECTING_HAND')
+        local name=mode=='V' and 'Violet Vessel' or 'The Psychic'
+        assert(rule(hand,name,false))
         n=#requests
         frames(8); input('card',center(G.hand.cards[1]))
         assert(#G.hand.highlighted==1)
-        local selected=nextRequest(n,'hand')
-        assert(selected.view.areas.hand.cards[1].selected and same(selected.view.activeBlind,rule))
+        local selected=nextRequest(n,'SELECTING_HAND')
+        assert(selected.view.hand[1].highlighted==1 and rule(selected,name,false))
         n=#requests
         input('play',center(G.buttons:get_UIE_by_ID('play_button')))
     end
@@ -411,8 +417,8 @@ local function run()
         assert(not pilot.enabled and not requests[1] and not speed.request(4) and speed.current()==2)
         input('enable',1216,355)
     end
-    local req=nextRequest(0,'blind')
-    assert(req.view.blind=='Small' and pilot.enabled)
+    local req=nextRequest(0,'BLIND_SELECT')
+    assert(req.view.blind_on_deck=='Small' and pilot.enabled)
     if mode=='A' or mode=='I' or mode=='IR' or mode=='F' then
         return assert(loadfile(os.getenv('HOME')..'/probe/panel.lua'))(mode,requests,nextRequest,input,center,wait,frames,shot,note,select)
     end
@@ -430,7 +436,7 @@ local function run()
         assert(not pilot.enabled and not pilot.target() and not reply(req,'skip','Small',2))
         assert(not speed.request(4) and not speed.request(1) and speed.current()==2 and not speed.pending)
         input('enable',1216,355)
-        local fresh=nextRequest(1,'blind')
+        local fresh=nextRequest(1,'BLIND_SELECT')
         assert(not reply(req,'skip','Small',3) and not pilot.target())
         assert(reply(fresh,'select','Small') and pilot.target()==select)
         input('disable',1213,413)
@@ -447,7 +453,7 @@ local function run()
     end
     frames(12)
     input('select',center(select))
-    wait('hand',function() return requests[#requests].view.phase=='hand' end)
+    wait('hand',function() return requests[#requests].view.state=='SELECTING_HAND' end)
     assert(#G.hand.cards>0 and not pilot.target() and not reply(req,'skip','Small',2))
     if mode=='S' then shop(requests[#requests]) end
     if mode:sub(1,1)=='H' then

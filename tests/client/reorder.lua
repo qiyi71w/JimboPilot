@@ -49,8 +49,8 @@ local function ids(cards)
 end
 local function source(view,reply)
     requests[#requests+1]={view=view,reply=reply}
-    note('request',#requests,view.phase,table.concat(view.actions,','),ids(G[name].cards))
-    save('request'..#requests..'.json',JSON.encode(view))
+    note('request',#requests,view.state,ids(G[name].cards))
+    save('request'..#requests..'.json',JimboPilot.page.encode(view))
 end
 local function offer(req,rev,moves)
     local n=#G[name].cards
@@ -259,18 +259,24 @@ local function visibility(area,a)
     a:flip()
     wait('hidden',function() return a.sprite_facing=='back' and a.VT.w==a.T.w and speed.ready() end)
     local hidden=fresh()
-    assert(hidden.view.areas[name].cards[1].unknown and hidden.view.areas[name].reorder)
-    if name=='hand' then a:set_base(area.cards[3].config.card)
+    assert(hidden.view[name][1].unknown)
+    if name=='hand' then
+        local other=G.deck.cards[1]
+        local face=other.config.card
+        other:set_base(a.config.card); a:set_base(face)
     else a:set_edition({foil=true},true,true) end
     frames(10)
     local pair=fresh()
-    assert(same(hidden.view,pair.view) and offer(pair))
+    -- What is known of a hidden Joker stays on the page, apart from its place.
+    if name=='hand' then assert(same(hidden.view,pair.view))
+    else assert(same(hidden.view.jokers,pair.view.jokers) and pair.view.hidden_jokers[1].edition) end
+    assert(offer(pair))
     shot('concealed')
     a:flip()
     wait('revealed',function() return a.sprite_facing=='front' and a.VT.w==a.T.w and speed.ready() end)
     assert(not offer(pair,2))
     local shown=fresh()
-    assert(not shown.view.areas[name].cards[1].unknown and not same(pair.view,shown.view))
+    assert(not shown.view[name][1].unknown and not same(pair.view,shown.view))
     for _,moves in ipairs({{},{{card=0,to=2}},{{card=1,to=1}},{{card=1,to=2.5}},
         {{card=1,to=2},{card=1,to=3}},{{card=1,to=2},[3]={card=2,to=3}}}) do
         assert(not offer(fresh(),1,moves) and not step.start())
@@ -278,8 +284,7 @@ local function visibility(area,a)
     local req=fresh()
     assert(not req.reply{protocol=1,revision=1,action={kind='reorder',area='consumeables',moves={{card=1,to=2}}}})
     a.states.drag.can=false
-    local blocked=fresh()
-    assert(not blocked.view.areas[name].reorder and not offer(blocked))
+    assert(not offer(fresh()))
     a.states.drag.can=true
     req=fresh()
     assert(offer(req) and offer(req,2,{{card=2,to=1}}))
@@ -307,14 +312,12 @@ local function cashButton()
 end
 
 local function stage(req,area,before)
-    local phase=suite:lower()
     local cards=area.cards
     local function settled(n)
         wait('cycle '..n,function() return requests[n+1] and not step.pending and speed.ready() end)
         local nextReq=requests[n+1]
         local v=nextReq.view
-        assert(v.phase==phase and not v.areas.hand and v.areas.jokers.reorder)
-        assert(same(v.actions,req.view.actions) and v.dollars==req.view.dollars and #v.orders==2*n)
+        assert(v.state==(suite=='Cash' and 'ROUND_EVAL' or 'SHOP') and #v.hand==0 and v.dollars==req.view.dollars)
         assert(not offer(req,2))
         note('cycle result',n,ids(cards),gate.starts,gate.sends,v.dollars)
         if n<3 then assert(offer(nextReq)) end
@@ -333,8 +336,8 @@ local function stage(req,area,before)
     assert(ids(cards)==before and gate.starts==3 and gate.sends==4 and gate.placements==4)
     shot('restored')
     input('click',suite=='Cash' and cashButton() or G.shop:get_UIE_by_ID('next_round_button'))
-    local nextPhase=suite=='Cash' and 'shop' or 'blind'
-    wait('next stage',function() return requests[#requests].view.phase==nextPhase and speed.ready() end)
+    local nextState=suite=='Cash' and 'SHOP' or 'BLIND_SELECT'
+    wait('next stage',function() return requests[#requests].view.state==nextState and speed.ready() end)
     gate.release(old); assert(gate.sends==4); shot('next')
 end
 
@@ -351,22 +354,21 @@ local function returned(req,area)
     local plan=guide.plan()
     instrument(area,plan.executor)
     local old=hold(0)
-    local function phase(what)
-        wait(what,function() return requests[#requests].view.phase==what and speed.ready() end)
+    local function arrive(state)
+        wait(state,function() return requests[#requests].view.state==state and speed.ready() end)
         frames(10); gate.release(old)
         assert(not offer(req,2) and not guide.plan() and gate.sends==0)
-        local view=requests[#requests].view
-        assert(view.areas.jokers.reorder and (what=='hand' or not view.areas.hand))
-        shot(what)
+        assert((#requests[#requests].view.hand>0)==(state=='SELECTING_HAND'))
+        shot(state)
     end
     input('click',area.cards[1])
     assert(step.status~='单步执行' and area.cards[1].highlighted)
     gate.hold=nil
     input('click',G.buttons:get_UIE_by_ID('play_button'))
-    phase('cash')
-    input('click',cashButton()); phase('shop')
-    input('click',G.shop:get_UIE_by_ID('next_round_button')); phase('blind')
-    input('click',G.blind_select_opts.big:get_UIE_by_ID('select_blind_button')); phase('hand')
+    arrive('ROUND_EVAL')
+    input('click',cashButton()); arrive('SHOP')
+    input('click',G.shop:get_UIE_by_ID('next_round_button')); arrive('BLIND_SELECT')
+    input('click',G.blind_select_opts.big:get_UIE_by_ID('select_blind_button')); arrive('SELECTING_HAND')
     for i=0,4 do
         note('deal',i,ids(G.hand.cards))
         for _,card in ipairs(G.hand.cards) do
@@ -395,7 +397,7 @@ local function missingRank(req,area,a,b)
     shot('pending')
     if suite=='Recover' then
         wait('native recovery',function() return requests[2] and not step.pending and speed.ready() end)
-        assert(#requests[2].view.orders==1 and offer(requests[2]))
+        assert(offer(requests[2]))
         frames(18)
         assert(guide.plan().card==b and guide.plan().ready)
     else
@@ -427,13 +429,12 @@ end
 
 local function silent(req,area,a,b)
     local cards=area.cards
-    assert(not req.view.orders)
     if suite=='Select' then
         local before=ids(cards)
         input('click',a); frames(8)
         assert(a.highlighted and not offer(req))
         local selected=requests[#requests]
-        assert(selected~=req and selected.view.areas[name].cards[1].selected and offer(selected))
+        assert(selected~=req and (name~='hand' or selected.view.hand[1].highlighted==1) and offer(selected))
         local plan=guide.plan()
         assert(plan and plan.card==a and plan.ready)
         instrument(area,plan.executor)
@@ -451,14 +452,12 @@ local function silent(req,area,a,b)
     input('drag',a,cards[#cards]); frames(12)
     local one=requests[#requests]
     assert(one~=req and cards[#cards]==a and cards[1]==b and not offer(req))
-    assert(#one.view.orders==1 and one.view.orders[1].order[#cards]==1)
+    assert(same(one.view[name][#cards],req.view[name][1]) and same(one.view[name][2],req.view[name][3]))
     input('drag',b,cards[#cards]); frames(12)
     local two=requests[#requests]
-    note('silent',ids(cards),#requests,#two.view.orders)
-    assert(cards[#cards-1]==a and cards[#cards]==b and #two.view.orders==2 and not offer(one))
+    note('silent',ids(cards),#requests)
+    assert(cards[#cards-1]==a and cards[#cards]==b and not offer(one))
     assert(same(two.view,fresh().view))
-    area:remove_card(a); area:emplace(a,'front')
-    frames(12); assert(same(fresh().view.orders,two.view.orders))
     player(b)
 end
 
@@ -515,7 +514,7 @@ local function run()
     if suite=='Select' or suite=='Silent' then return silent(req,area,a,b) end
     if suite=='Return' then return returned(req,area) end
     if suite=='View' then return visibility(area,a) end
-    assert(offer(req) and req.view.areas[name].reorder)
+    assert(offer(req))
     local plan=assert(guide.plan())
     wait('visible',function() return guide.plan()==plan and plan.ready end)
     assert(plan.card==a and plan.to==n)
@@ -568,13 +567,13 @@ local function run()
     assert(g.dollars==req.view.dollars)
     if suite=='Blind' then
         local v=requests[2].view
-        assert(v.phase=='blind' and not v.areas.hand and v.blind==req.view.blind and same(v.actions,req.view.actions))
-        assert(v.actions[1]=='select' and v.actions[2]=='skip' and v.actions[3]=='reorder')
+        assert(v.state=='BLIND_SELECT' and #v.hand==0 and v.blind_on_deck==req.view.blind_on_deck)
+        assert(requests[2].reply{protocol=1,revision=1,action={kind='skip',blind=v.blind_on_deck}})
     else
         assert(r.hands_left==4 and r.discards_left==4 and g.chips==0)
     end
     assert(gate.sends==(suite=='M' and 0 or 2) and not offer(req,3))
-    assert(#requests[2].view.orders==2 and offer(requests[2],1,{{card=n,to=1}}))
+    assert(offer(requests[2],2,{{card=n,to=1}}))
     frames(14); shot('left')
     player(cards[1])
 end

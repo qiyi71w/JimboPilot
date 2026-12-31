@@ -41,8 +41,8 @@ local function input(action,node,other)
 end
 local function source(view,reply)
     requests[#requests+1]={view=view,reply=reply}
-    note('request',#requests,view.phase,view.hands,view.discards,view.score)
-    save('request'..#requests..'.json',JSON.encode(view))
+    note('request',#requests,view.state,view.hands_left,view.discards_left,view.chips)
+    save('request'..#requests..'.json',JimboPilot.page.encode(view))
 end
 local function reply(req,kind,revision)
     local ok=req.reply{protocol=1,revision=revision or 1,action={kind=kind,cards={1,2}}}

@@ -1,29 +1,10 @@
-local cardView, revealed = ...
+local revealed = ...
 local effect = assert(SMODS.load_file('effect.lua'))()
 local consume, executor = {}, {}
 
 local function usage(key)
     local entry = G.GAME.consumeable_usage[key]
     return entry and entry.count or 0
-end
-
--- Only previously observed inventory uses belong in this run's history.
-local history
-function consume.track(log) history=log end
-local nativeUse = Card.use_consumeable
-function Card:use_consumeable(area,copier)
-    if not history or area~=G.consumeables or copier or not revealed(self) then
-        return nativeUse(self,area,copier)
-    end
-    local key = self.config.center.key
-    local entry = {kind='use',key=key,round=G.GAME.round,cards={}}
-    if self.ability.consumeable.max_highlighted or key=='c_aura' then
-        for i,target in ipairs(G.hand.highlighted) do entry.cards[i]=cardView(target) end
-    end
-    local before = usage(key)
-    local result = nativeUse(self,area,copier)
-    if usage(key)==before+1 then history[#history+1]=entry end
-    return result
 end
 
 function consume.capture(point)
@@ -74,21 +55,6 @@ function consume.current(point)
         elseif min then return false end
     end
     return true
-end
-
-function consume.view(point,view)
-    if not point.uses then return end
-    local available = false
-    for i,item in ipairs(point.areas.consumeables) do
-        local info = point.uses[item]
-        if info and info.rule then
-            local rule = {}
-            for k,v in pairs(info.rule) do rule[k]=v end
-            view.areas.consumeables.cards[i].use = rule
-            available = true
-        end
-    end
-    if available then view.actions[#view.actions+1]='use' end
 end
 
 function consume.bind(point,suggestion)

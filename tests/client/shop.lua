@@ -42,8 +42,8 @@ local function input(node,y,cancel)
 end
 local function source(view,reply)
     requests[#requests+1]={view=view,reply=reply}
-    note('request',#requests,view.phase,view.dollars,view.rerollCost,table.concat(view.actions,','))
-    save('request'..#requests..'.json',JSON.encode(view))
+    note('request',#requests,view.state,view.dollars,view.reroll_cost)
+    save('request'..#requests..'.json',JimboPilot.page.encode(view))
 end
 local function reply(req,action,revision)
     local ok=req.reply{protocol=1,revision=revision or 1,action=action}
@@ -215,7 +215,6 @@ local function enter()
     input('F9'); assert(not step.status and not guide.target()); shot('offline')
     guide.setSource(source)
     wait('first request',function() return requests[1] end)
-    assert(#requests[1].view.transactions==0)
 end
 
 local function transaction(action,scenario)
@@ -225,13 +224,14 @@ local function transaction(action,scenario)
     if suite=='Item' then area='consumeables' end
     local slot=area and (suite=='Planet' and 2 or 1)
     local card=area and G[area].cards[slot]
-    local face=card and req.view.areas[area].cards[slot]
+    local face=card and req.view[area=='consumeables' and 'consumables' or area][slot]
     local suggestion={kind=action,area=area,slot=slot}
     if suite=='Item' or suite=='Planet' then assert(card.ability.consumeable) end
     if suite=='Playing' then assert(card.ability.set=='Default') end
     local cash,buys,rolls=g.dollars,g.round_scores.cards_purchased.amt,g.round_scores.times_rerolled.amt
     local price=action=='buy' and card.cost or action=='sell' and -card.sell_cost or action=='reroll' and g.current_round.reroll_cost or 0
     local stock=G.shop_jokers.cards[1]
+    if face then assert(face.key==card.config.center.key and (action=='buy' and face.cost or -face.sell_cost)==price) end
     local calls,starts,received,sends=gate.calls,gate.starts,gate.received,gate.sends
     gate.kind,gate.card,gate.count=action,card,buys
     assert(reply(req,suggestion))
@@ -317,16 +317,7 @@ local function transaction(action,scenario)
     end
     wait('settled',function() return requests[#requests]~=req and speed.ready() end)
     state('settled',action,gate.sends,gate.calls,gate.received)
-    local view=requests[#requests].view
-    local history=view.transactions
-    local entry=history[#history]
-    assert(#history==#req.view.transactions+1 and entry.kind==action and entry.price==math.abs(price))
-    assert(entry.area==area and entry.ante==req.view.ante and entry.round==req.view.round)
-    assert(#view.submissions==#req.view.submissions and not guide.status:find('失效'))
-    if face then assert(entry.card.key==face.key and entry.card.sell==face.sell and entry.card.cost==face.cost)
-    else assert(not entry.card) end
-    if scenario=='Second' then assert(history[1].kind=='sell' and history[1].card.key=='j_juggler' and history[1].price==2) end
-    if scenario=='First' then entry.card.key='changed by provider' end
+    assert(requests[#requests].view.dollars==cash-price and not guide.status:find('失效'))
     assert(not step.pending and not gate.cut and gate.calls==calls+1 and not reply(req,suggestion,99))
     assert(g.dollars==cash-price and g.round_scores.cards_purchased.amt==buys+(action=='buy' and 1 or 0))
     assert(g.round_scores.times_rerolled.amt==rolls+(action=='reroll' and 1 or 0))
@@ -345,7 +336,7 @@ local function transaction(action,scenario)
     if scenario=='First' then return end
     if scenario=='Credit' then
         local nextReq=requests[#requests]
-        assert(nextReq.view.dollars==cash-price and #nextReq.view.areas.jokers.cards==1)
+        assert(nextReq.view.dollars==cash-price and #nextReq.view.jokers==1)
         assert(reply(nextReq,{kind='buy',area='shop_jokers',slot=1}))
         assert(guide.plan().card==stock and not stock.highlighted)
         gate.release(gate.ticket); input('F10'); frames(12)
@@ -394,28 +385,25 @@ local function restrictions()
     local function refuse(a,reason,label)
         local req=refresh()
         assert(not reply(req,a) and guide.status:find(reason) and not guide.target() and not step.start())
-        shot(label); return req.view
+        shot(label)
     end
     local balance=g.dollars
     g.dollars=0
-    local poor=refuse(order,'余额不足','poor')
-    assert(not poor.areas.shop_jokers.cards[1].canBuy and not poor.areas.shop_vouchers.cards[1].canRedeem)
+    refuse(order,'余额不足','poor')
     refuse({kind='reroll'},'余额不足','poor-roll')
     g.dollars=balance
     local held=G.jokers.cards[1]
     held:set_eternal(true)
     refuse({kind='sell',area='jokers',slot=1},'永恒','eternal')
     G.jokers.cards[2]:set_eternal(true); g.dollars=0
+    for slot=1,2 do refuse({kind='sell',area='jokers',slot=slot},'永恒','only-leave-'..slot) end
     local only=refresh()
-    assert(#only.view.areas.jokers.cards==2 and only.view.areas.jokers.reorder and not only.view.areas.hand)
-    assert(same(only.view.actions,{'leave','reorder'}) and reply(only,{kind='leave'}))
+    assert(#only.view.jokers==2 and #only.view.hand==0 and reply(only,{kind='leave'}))
     shot('only-leave'); frames(12); assert(gate.calls==0 and gate.starts==0 and guide.target())
     g.dollars=balance; G.jokers.cards[2]:set_eternal(false); held:set_eternal(false)
     for _,key in ipairs({'j_half','j_banner','j_raised_fist','c_sun','c_moon'}) do add_joker(key,nil,true) end
     wait('full inventory',speed.ready)
-    local full=refuse(order,'已满','full')
-    local second=full.areas.shop_jokers.cards[2]
-    assert(not second.canBuy and second.canBuyAndUse)
+    refuse(order,'已满','full')
     refuse({kind='buy',area='shop_jokers',slot=2},'已满','full-consumables')
     click(held); assert(gate.calls==0 and gate.sends==0); shot('player')
 end
@@ -431,7 +419,7 @@ local function guards()
     input(assert(guide.target()))
     wait('revealed stock',function() return requests[#requests]~=req and speed.ready() end)
     assert(not reply(req,order,2) and g.dollars==cash-price and stock.cards[1]~=first)
-    assert(requests[#requests].view.rerolls==1 and requests[#requests].view.areas.shop_jokers.cards[1].key==stock.cards[1].config.center.key)
+    assert(g.round_scores.times_rerolled.amt==1 and requests[#requests].view.shop_jokers[1].key==stock.cards[1].config.center.key)
     cash=g.dollars
     gate.kind='buy'
     local last
@@ -472,7 +460,6 @@ local function guards()
         if change=='balance' or change=='replacement' or change=='both' then
             assert(guide.status=='指引失效，等待建议'); shot(change)
         end
-        assert(#requests[#requests].view.transactions==1 and requests[#requests].view.transactions[1].kind=='reroll')
         assert(gate.calls==1 and gate.sends==0 and g.round_scores.cards_purchased.amt==0)
         assert(g.dollars==((change=='balance' or change=='both') and 0 or cash))
         g.dollars=cash
@@ -497,7 +484,7 @@ local function renew()
     local node=guide.target()
     node.states.click.can=false; gate.hold=nil
     frames(6); assert(guide.plan()==plan and not plan.ready and not guide.target() and gate.calls==0)
-    assert(guide.status=='等待就绪' and #req.view.transactions==0)
+    assert(guide.status=='等待就绪')
     shot('locked'); node.states.click.can=true
     wait('settled',function() return requests[#requests]~=req and speed.ready() end)
     gate.release(old); gate.release(gate.ticket)
@@ -529,7 +516,7 @@ local function full()
     assert(second.highlighted and shelf.highlighted and guide.plan().card==first)
     input('F9'); wait('sold',function() return requests[#requests]~=req and speed.ready() end)
     assert(gate.calls==1 and gate.received==1 and first.area~=G.jokers and G.GAME.dollars==53)
-    assert(#requests[#requests].view.transactions==1 and not second.highlighted and not shelf.highlighted)
+    assert(not second.highlighted and not shelf.highlighted)
     shot('after'); click(second)
 end
 
@@ -539,7 +526,7 @@ local function move()
     area:remove_card(second); second:remove()
     second=add_joker('j_juggler',nil,true); wait('duplicate',speed.ready); frames(18)
     local req=refresh()
-    assert(same(req.view.areas.jokers.cards[1],req.view.areas.jokers.cards[2]) and reply(req,sale))
+    assert(same(req.view.jokers[1],req.view.jokers[2]) and reply(req,sale))
     local plan=assert(guide.plan()); instrument(plan.executor)
     gate.hold,gate.kind,gate.card='first','sell',first
     input('F9'); wait('armed',function() return gate.blocked end)
@@ -559,7 +546,7 @@ local function move()
         end
         area:emplace(target,'front')
         assert(not reply(req,sale,4) and not guide.plan() and not step.start())
-        req=refresh(); assert(#req.view.transactions==0 and reply(req,sale))
+        req=refresh(); assert(reply(req,sale))
         assert(guide.plan().card==target and target.config.center==first.config.center)
         first=target
     end
@@ -585,10 +572,9 @@ local function terms()
     end
     held.ability.perish_tally=3; frames(10)
     local req=refresh()
-    local face,owned=req.view.areas.shop_jokers.cards[1],req.view.areas.jokers.cards[1]
-    assert(face.perishable and face.perishTally==5 and owned.perishable and owned.perishTally==3)
-    assert(not not face.rental==gold and not not owned.rental==gold)
-    if gold then assert(face.rentalRate==3 and owned.rentalRate==3) end
+    local face,owned=req.view.shop_jokers[1].ability,req.view.jokers[1].ability
+    assert(face.perishable and face.perish_tally==5 and owned.perishable and owned.perish_tally==3)
+    assert(face.rental==gold and owned.rental==gold and req.view.rental_rate==3)
     assert(reply(req,order)); instrument(guide.plan().executor); gate.instrumented=true; shot('terms')
     input('F2'); shot('hidden-price'); input('F2')
     gate.hold='first'; input('F9'); wait('armed',function() return gate.blocked end)
@@ -608,9 +594,9 @@ local function terms()
         G.GAME.rental_rate=3
     end
     held.facing,held.sprite_facing='back','back'
-    req=refresh(); assert(req.view.areas.jokers.cards[1].unknown and not reply(req,sale))
+    req=refresh(); assert(same(req.view.jokers[1],{unknown=true}) and not reply(req,sale))
     held.ability.perish_tally,held.ability.rental=1,not gold
-    assert(same(req.view,refresh().view) and gate.calls==0 and gate.sends==0)
+    assert(same(req.view.jokers,refresh().view.jokers) and gate.calls==0 and gate.sends==0)
     note('hidden terms equal'); click(offer)
     gate.hold=nil
     if gold then
@@ -639,8 +625,8 @@ local function run()
         refresh()
         local hold=dofile(os.getenv('HOME')..'/probe/hold.lua')
         local v=hold(gate,requests,reply,refresh,input,wait,shot,note,action,alt)
-        assert(#v.transactions==1 and v.transactions[1].kind==kind)
-        assert(v.dollars==req.view.dollars-(kind=='leave' and 0 or req.view.rerollCost))
+        assert(v.state==(kind=='leave' and 'BLIND_SELECT' or 'SHOP'))
+        assert(v.dollars==req.view.dollars-(kind=='leave' and 0 or req.view.reroll_cost))
     elseif suite=='Limits' then restrictions()
     elseif suite=='Full' then full()
     elseif suite=='Move' then move()

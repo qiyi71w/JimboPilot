@@ -1,4 +1,4 @@
-local cardView,revealed,shop,submitted = ...
+local cardView,revealed,shop,observation = ...
 local effect = assert(SMODS.load_file('effect.lua'))()
 local pack,executor = {},{}
 local open,selectCard,use,pass = {gate='can_open'},{gate='can_select_card'},{gate='can_use_consumeable'},{gate='can_skip_booster'}
@@ -46,8 +46,7 @@ function pack.capture(point)
             if not face.unknown then
                 face.control=card.children.buy_button
                 face.size,face.choices=quote(card)
-                face.canOpen=card.ability.set=='Booster' and shop.affordable(face.cost)
-                if not face.canOpen then face.reason='余额不足' end
+                if not shop.affordable(face.cost) then face.reason='余额不足' end
             end
         end
         return
@@ -108,37 +107,6 @@ function pack.current(point)
         end
     end
     return true
-end
-
-local function copy(t)
-    local result={}
-    for k,v in pairs(t) do result[k]=type(v)=='table' and copy(v) or v end
-    return result
-end
-
-function pack.view(point,view)
-    local name=point.shop and 'shop_booster' or 'pack_cards'
-    local any=false
-    for i,card in ipairs(point.areas[name]) do
-        local face,item=point.offers[card],view.areas[name].cards[i]
-        if not face.unknown then
-            if point.shop then
-                item.size,item.choices=face.size,face.choices
-                item.canOpen=face.canOpen and not not face.control
-                any=any or item.canOpen
-            else
-                shop.stickers(item,card)
-                item.blocked,item.canPick=face.reason,not face.reason
-                if face.rule then item.use=copy(face.rule) end
-                any=any or item.canPick
-            end
-        end
-    end
-    if any then view.actions[#view.actions+1]=point.shop and 'open' or 'pick' end
-    if point.pack then
-        view.choices=point.choices
-        if point.skipShown and point.skip.config.button=='skip_booster' then view.actions[#view.actions+1]='pass' end
-    end
 end
 
 function pack.bind(point,a)
@@ -250,60 +218,43 @@ function executor.matches(state,plan)
     return true
 end
 
--- Observe the same accepted actions for window clicks and grants. Only
--- detached public values survive settlement, never native IDs or controls.
-local log,pending
-function pack.track(entries)
-    if log~=entries then log,pending=entries,nil end
-    if pending and pending.confirm() then log[#log+1]=pending.entry; pending=nil end
-end
-pack.history=copy
-
 local function usage(key)
     local record=G.GAME.consumeable_usage[key]
     return record and record.count or 0
 end
 
+-- Observe the same accepted actions for window clicks and grants.
 local function observe(button)
     local native=G.FUNCS[button]
     G.FUNCS[button]=function(node,...)
-        local card=node.config.ref_table
-        local kind=button=='skip_booster' and 'pass' or card.area==G.shop_booster and G.shop_booster and 'open'
-            or card.area==G.pack_cards and G.pack_cards and 'pick'
-        if not log or not kind or kind~='pass' and not revealed(card) then return native(node,...) end
+        local point,card=observation(),node.config.ref_table
+        local kind=point and (button=='skip_booster' and 'pass' or card.area==G.shop_booster and G.shop_booster and 'open'
+            or card.area==G.pack_cards and G.pack_cards and 'pick')
+        if not kind or kind~='pass' and not revealed(card) then return native(node,...) end
         local game,box,area=G.GAME,G.booster_pack,G.pack_cards
-        local entry={kind=kind,round=game.round,ante=game.round_resets.ante}
         local buying=kind=='open'
         local choices=game.pack_choices
-        if not buying then entry.choices=choices end
         local count,balance=game.round_scores.cards_purchased.amt,game.dollars
-        local dest,used
-        if kind~='pass' then
-            entry.card=cardView(card,buying)
-            if buying then entry.price=card.cost
-            elseif card.ability.consumeable then
-                used=usage(entry.card.key)
-                if card.ability.consumeable.max_highlighted or entry.card.key=='c_aura' then
-                    entry.targets={}
-                    for i,target in ipairs(G.hand.highlighted) do entry.targets[i]=cardView(target) end
-                end
-            else
-                dest=card.ability.set=='Joker' and G.jokers or G.deck
-                shop.stickers(entry.card,card)
-            end
+        local price,key,dest,used
+        if buying then price=card.cost
+        elseif kind=='pick' then
+            if card.ability.consumeable then
+                key=card.config.center.key
+                used=usage(key)
+            else dest=card.ability.set=='Joker' and G.jokers or G.deck end
         end
         local result=native(node,...)
         local confirm
         if buying then
             if not card.opening or card.area==G.shop_booster or game.round_scores.cards_purchased.amt~=count+1 then return result end
             confirm=function()
-                return game.dollars==balance-entry.price and game.round_scores.cards_purchased.amt==count+1
+                return game.dollars==balance-price and game.round_scores.cards_purchased.amt==count+1
                     and G.booster_pack and G.booster_pack~=box and G.pack_cards and G.pack_cards~=area
                     and game.pack_choices>0 and G.pack_cards.cards and #G.pack_cards.cards>0 and pack.ready()
             end
         else
             if kind=='pick' then
-                if not G.CONTROLLER.locks.use or card.area==area or used and usage(entry.card.key)~=used+1
+                if not G.CONTROLLER.locks.use or card.area==area or used and usage(key)~=used+1
                     or dest and (card.area~=dest or not shop.contains(dest,card)) then return result end
             elseif not box or (game.STOP_USE or 0)<=0 then return result end
             local back=game.PACK_INTERRUPT
@@ -315,8 +266,7 @@ local function observe(button)
                 return box.REMOVED and not G.booster_pack and G.STATE==back and not game.PACK_INTERRUPT
             end
         end
-        submitted()
-        pending={node=node,entry=entry,confirm=confirm}
+        point.submitted,point.receipt=true,confirm
         return result
     end
 end
@@ -331,10 +281,8 @@ function executor.send(state,plan)
         card:click()
         return
     end
-    local previous=pending
     plan.pack.submitted=true
     plan.node:click()
-    if pending and previous~=pending and pending.node==plan.node then return pending.confirm end
-    return unknown
+    return plan.pack.receipt or unknown
 end
 return pack
