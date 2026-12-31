@@ -1,4 +1,4 @@
-local speed,guide = ...
+local speed,guide,environment,service = ...
 local step = JimboPilot.step
 local layout = assert(SMODS.load_file('layout.lua'))()
 local g,utf8 = love.graphics,require('utf8')
@@ -64,7 +64,7 @@ function panel.press(id,x,y,held)
     elseif id=='restore' then hidden=false
     elseif (id=='close' and guide.enabled) or (id=='open' and not guide.enabled) then guide.toggle()
     elseif id=='guide' then guide.toggleMarkers()
-    elseif id=='analyze' and speed.supported and not step.pending then guide.analyze()
+    elseif id=='analyze' and environment.supported and not step.pending then service.retry(); guide.analyze()
     elseif id=='start' and full and not hidden and page=='controls' and displayed and displayed==guide.plan() then step.start()
     elseif id=='stop' then step.stop()
     elseif id=='lock' then layout.locked=not layout.locked; layout.save()
@@ -120,7 +120,7 @@ local function decision(plan,label)
             text(label,16,83,100,19,paper,true)
             text(status,120,83,76,16,gold)
         else
-            local waiting=status=='等待就绪' or status=='等待建议'
+            local waiting=status=='等待就绪' or status=='等待建议' or status=='正在启动推理包' or status=='推理包已连接'
             text(status,16,83,180,17,waiting and grey or gold)
         end
     elseif plan.kind=='reorder' then
@@ -196,7 +196,8 @@ local function summary(plan,label)
         if guide.saveFailed or layout.failed then message='设置未保存'
         elseif plan and plan.shop then message=plan.terms end
     end
-    if message then text(message,12,118,record and 106 or 188,16,gold) end
+    if message then text(message,12,118,record and 106 or 188,16,gold)
+    elseif guide.hint then text(guide.hint,12,118,record and 106 or 188,16,grey) end
     if record then text('战绩 暂不可用',123,118,77,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
@@ -204,14 +205,14 @@ local function summary(plan,label)
         text(('耗时 %.2f 秒'):format(guide.elapsed),12,141,90,16,grey)
     end
     if shown(view,5) then
-        text((speed.override and '速度 ' or '原版 ')..speed.current()..'×',106,141,94,16,grey)
+        text(environment.supported and speed.reason or (speed.override and '速度 ' or '原版 ')..speed.current()..'×',106,141,94,16,grey)
     end
 end
 
 local function controls()
     button('guide',guide.visible and '隐藏指引' or '显示指引',10,156,66)
     button('start','单步',80,156,52,blue,not displayed or not displayed.executor or step.pending or step.status=='单步执行')
-    button('analyze','重新分析',136,156,66,nil,not speed.supported or step.pending)
+    button('analyze',service.stopped and '重试连接' or '重新分析',136,156,66,nil,not environment.supported or step.pending)
     button('hide','隐藏面板',10,188,66)
     button('stop','停止',80,188,52)
     button('close','关闭助手',136,188,66)

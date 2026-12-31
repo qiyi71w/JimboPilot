@@ -507,7 +507,7 @@ local function run()
     local a,b,n=cards[1],cards[2],#cards
     if name=='hand' and suite~='Return' then b:set_base(a.config.card) end
     local before=ids(cards)
-    assert(guide.status=='未连接建议源')
+    assert(guide.status=='当前推理包不支持此难度')
     input('key','F9'); assert(ids(cards)==before and not step.status)
     guide.setSource(source)
     wait('initial',function() return requests[1] end)

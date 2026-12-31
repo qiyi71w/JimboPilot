@@ -201,7 +201,7 @@ local function run()
     frames(12)
     local h=G.hand.cards
     local a,b,w=h[1],h[2],h[5]
-    assert(guide.status=='未连接建议源')
+    assert(guide.status=='当前推理包不支持此难度')
     input('key','F9'); assert(#G.hand.highlighted==0)
     guide.setSource(source)
     wait('first request',function() return requests[1] end)

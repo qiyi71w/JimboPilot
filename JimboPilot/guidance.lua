@@ -1,4 +1,4 @@
-local scene, speed = ...
+local scene, speed, environment, service = ...
 local preference = 'jimbopilot-mode'
 local guidance = {enabled=love.filesystem.read(preference) ~= 'off', visible=true}
 local source, run, profile, history, point, request, action, expired
@@ -7,7 +7,7 @@ local function clear(status)
     if action then JimboPilot.step.cancel() end
     request, action = nil, nil
     if point then point.reorder = nil end
-    guidance.status, guidance.elapsed = status, nil
+    guidance.status, guidance.hint, guidance.elapsed = status, nil, nil
     return false
 end
 
@@ -212,13 +212,13 @@ function guidance.update()
         guidance.analyze()
     end
     if not run or not guidance.enabled then return end
-    if not speed.supported then return clear(speed.reason) end
+    if not environment.supported then return clear(environment.reason) end
     scene.track(history.submissions)
     scene.shop.track(history.transactions)
     scene.pack.track(history.packs)
     scene.reorder.observe(history,scene.phase())
     if JimboPilot.step.pending then guidance.status = '结果待确认'; return end
-    if not source then guidance.status = '未连接建议源'; return end
+    if not source then guidance.status, guidance.hint = service.text(); return end
     if point and (not current() or (point.started and request and not action)) then retire() end
     if point then
         if request then check() end

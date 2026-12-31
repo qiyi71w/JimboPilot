@@ -400,7 +400,7 @@ local function run()
     if mode=='N' or mode=='U' then
         frames(12)
         assert(pilot.enabled and not requests[1] and not pilot.target())
-        assert(pilot.status==(mode=='N' and '未连接建议源' or '模组未验证'))
+        assert(pilot.status==(mode=='N' and '当前推理包不支持此难度' or '模组未验证'))
         input('select',center(select))
         wait('manual hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
         assert(not pilot.target() and not requests[1] and G.GAME.round_resets.hands==(mode=='N' and 4 or 5))

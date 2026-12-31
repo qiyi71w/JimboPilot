@@ -564,7 +564,7 @@ local function run()
     end
     wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and speed.ready() end)
     assert(speed.request(rate) and speed.current()==rate)
-    assert(guide.status=='未连接建议源' and not guide.target())
+    assert(guide.status=='当前推理包不支持此难度' and not guide.target())
     guide.setSource(source)
     local req=decision('blind')
     note('initial',route,case,rate,fps)
