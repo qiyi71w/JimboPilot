@@ -8,9 +8,14 @@
 
 ## 手动建议边界
 
-`JimboPilot.guidance.setSource(provider)` 接受一个本地函数 `provider(view, reply)`，传 `nil` 断开。正常启动没有来源。函数应当立即返回；可以保留 `reply`，稍后在游戏线程内交回结果。`view` 是一张 `visible-v2` 公开页面，见[公开页面](#公开页面)。
+`JimboPilot.guidance.setSource(provider, status)` 接受一个本地函数 `provider(view, reply)`，传 `nil` 断开。正常启动时来源是推理包，即 `setSource(JimboPilot.advice.request, JimboPilot.service.text)`；换成别的来源后，推理包的故障和答复不影响它。`status` 可以省略。它在来源不能接受询问时返回原因和下一步，面板照此显示，其余时候返回 `nil`。`guidance.withdraw(provider)` 只在该来源仍在使用时作废它的建议和授权。`provider` 应当立即返回；可以保留 `reply`，稍后在游戏线程内交回结果。`view` 是一张 `visible-v2` 公开页面，见[公开页面](#公开页面)。
 
-每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与页面版本独立；`revision` 为从 1 开始递增的正整数。`action` 省略表示暂无建议。页面不列出可选动作，`reply` 按实况核对，做不到的动作返回 `false`，并在面板说明原因。除下方两个示例外，另见[跳盲与收款](#选盲跳盲与回合收款)、[重排](#手牌和小丑牌重排)、[商店交易](#商店单步验证)、[库存消耗牌](#库存消耗牌)和[卡包](#卡包)。
+每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与页面版本独立；`revision` 为从 1 开始递增的正整数。收到答复后，只改变选牌不会再次请求。`action` 省略表示暂无建议。另有两种结果没有 `action`：
+
+- `refused='原因'`：当前局面没有建议。即使玩家已经授权单步，也会撤销同一请求先前的建议。
+- `manual={label='动作', lines={'第一步', '第二步'}}`：客户端还不能指引的动作，只显示文字。`lines` 可以省略，每项占详情页一行。
+
+页面不列出可选动作，`reply` 按实况核对，做不到的动作返回 `false`，并在面板说明原因。除下方两个示例外，另见[跳盲与收款](#选盲跳盲与回合收款)、[重排](#手牌和小丑牌重排)、[商店交易](#商店单步验证)、[库存消耗牌](#库存消耗牌)和[卡包](#卡包)。
 
 - 选盲：`{kind='select' 或 'skip', blind='Small'、'Big' 或 'Boss'}`，`blind` 必须与页面的 `blind_on_deck` 相同。
 - 手牌：例如 `{kind='discard', cards={2,4}}`。`cards` 是页面 `hand` 中从 1 起算的下标，至少一个，不能重复，最多 5 张。`forced_selection` 为真的牌必须包含在内。能出牌不保证该手能计分。
@@ -46,7 +51,7 @@
 
 `reply` 的结果可带 `details`。`score` 是评分，`simulations` 是非负整数推演次数，`seconds` 是非负推演秒数，`change` 说明建议变化。`candidates` 按来源顺序列出 `{name=名称, score=可选评分}`。数值须有限，名称与变化说明须为非空单行 UTF-8 文本，最多 256 字节。无效字段跳过；无名称的候选不显示。只传玩家可见的内容，不把评分解释为胜率。
 
-当前动作收下的展示值不随来源后续改写而变化。重新分析或换动作不会沿用旧详情。面板的“耗时”来自客户端实际等待，和来源提供的“推演耗时”分开。弃牌只提示选牌进度与下一步，不接收额外说明。
+当前动作收下的展示值不随来源后续改写而变化。重新分析或换动作不会沿用旧详情。面板的“耗时”来自客户端实际等待，和来源提供的“推演耗时”分开。弃牌不接收额外说明。
 
 ## 管道辅助库
 
@@ -63,7 +68,7 @@ python3 pipe/build.py --target-dir "$BUILD"
 `tests/packages/` 有两个只用于测试的包，都以 `p4a8-dev1-counts` 的身份安装，不随模组发布：
 
 - `adapter.py` 在现有推理构建外面实现 `counts-v1` 消息，计数直接调用构建自带的代码。
-- `fake.py` 按 `script.json` 应答，用来制造没有握手、半行、超长行、突然退出、字段不符和迟到消息。
+- `fake.py` 按 `script.json` 应答，用来制造没有握手、半行、超长行、突然退出、字段不符和迟到消息。`driven` 握手后把收到的消息写进 `heard`，再逐行转发测试驱动追加到 `say` 的内容，遇到 `exit` 就退出。
 
 `install.py` 把其中一个装进游戏数据目录。构建只以链接方式引用，不会被改写。
 
@@ -140,6 +145,23 @@ run --build "$PACKAGE" P-Silent-24 P-Half-24 P-Long-24 P-Exit-24 P-Step-24
 - Long、Exit 连续故障三次后停止。Exit 按 F4 重试并连上。
 - Step 由受控建议给出指引，手动选盲，再单步出牌一次。
 
+## 推理包的建议
+
+```sh
+run --build "$PACKAGE" --limit 900 A-Walk-24
+run --build "$PACKAGE" A-Step-24 A-Sale-24 A-Empty-24 A-Other-24 A-Challenge-24 A-Endless-24
+run --build "$PACKAGE" A-Refuse-24 A-Order-24 A-Break-24 A-HangPage-24 A-HangAsk-24
+run --build "$PACKAGE" A-Words-24 A-Move-24 A-Pass-24
+```
+
+`A` 使用 `tests/client/advice.lua`，两个平台都能运行。`--limit` 是单个客户端的运行上限，默认 250 秒。`timing` 记录收发的消息、每次提交由玩家还是单步发出、授权的撤销和按键前后的状态；`pages.jsonl` 保存发出的页面。
+
+- 前两行用适配包和真实构建，其余用 `driven` 假包。Walk 从首个决策点开始，每种动作轮流用窗口点击和单步执行，次数写入 `coverage`。用 `--seed` 换开局，动作没有出齐时合并几局来看。
+- Step 单步一次，再手动一次。Sale 用五张弱小丑牌换来先卖后买的建议，只应售出一张。Empty 在超级幻灵包里用掉火祭，手牌清空后没有建议，由玩家跳过。Other、Challenge、Endless 检查白注、红注以上的难度、挑战和无尽中不发送消息，手动操作正常。
+- Refuse 逐一给出登记和询问的错误、没有动作的结束和无法识别的动作。每次核对提示、零提交，以及改变选牌后不再询问。Order 给出顺序颠倒、重复、不属于当前局面和玩家操作之后才到的答复，还在授权后撤回建议。
+- Break 分别在授权后、登记中、询问中和提交后断流。HangPage、HangAsk 实际等满 20 秒，期间按 F10；HangPage 中玩家继续操作，期限不变。
+- Words 检查只有文字的建议、先卖后买和各种面板尺寸，Move 检查单纯的重排，Pass 检查跳过按钮停稳前没有指引。
+
 ## 公开页面实机检查
 
 ```sh
@@ -204,7 +226,7 @@ run --restart "$RUNS/$I_RUN/.local/share/love/Balatro/settings.jkr" B-IR-24
 - A：核对 `details`、`candidates` 的分页、长名称、评分和无效字段，下一版弃牌建议在 `revised` 不再显示旧候选。检查 `partial`、`wrong`、`ready` 和 `reanalyzed`。将指针悬停在牌上，点击空白，面板内右键、调速、拖过手牌、隐藏与呼出。`timing` 的 `blank room` 和 `panel isolated` 应指向同一次原生按下，已选两张不变，牌桌右键再正常清除选择。
 - F：另需 `xwininfo`。在标题上按下鼠标，分别打开游戏菜单和将焦点移到私有显示的根窗口，松开后返回。检查 `menu-returned`、`blur-returned` 和 `timing`，面板手势不传入牌桌；两次恢复后的下一次手选各产生一次按下、释放和选牌。
 - 另跑 `B-G-24`，对照 `locked`、`locked-compact` 和两张 `revalidated` 截图。等待时保留同一动作和耗时，移除金框；解锁后重新指向原按钮，歧义或失效时清掉建议。
-- I：第八底注，五张小丑牌、两张消耗牌和五张出牌目标。对照 `inventory`、`consumable` 与移走面板后的 `uncovered`。分别隐藏精简计时和完整战绩，滚轮放大至 110%，拖至右下角锁定，尝试移动及缩放。在 1280×720、1024×768、1600×900 间切换，检查 `locked`、`narrow`、`hidden-narrow`、`restored-narrow`、`large`、`returned`。
+- I：第八底注，五张小丑牌、两张消耗牌和五张出牌目标。对照 `inventory`、`consumable` 与移走面板后的 `uncovered`。分别隐藏精简计时和完整速度，滚轮放大至 110%，拖至右下角锁定，尝试移动及缩放。在 1280×720、1024×768、1600×900 间切换，检查 `locked`、`narrow`、`hidden-narrow`、`restored-narrow`、`large`、`returned`。
 - IR：仅复制游戏设置和独立偏好。核对 `restart`、`restart-narrow`、`restart-full` 的位置、锁、大小与两组字段。点隐藏指引和复位，检查 `reset` 位置、100% 和解锁状态，再显示指引、收起并手选盲注。不能恢复上次的目标。
 
 ## 单步出牌和弃牌
