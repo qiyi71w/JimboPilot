@@ -103,6 +103,7 @@ winrun --build "$WINPACKAGE" P-Step-24
 `WINGAME` 是含 `Balatro.exe` 和配套 DLL 的只读目录，`LOVELY` 是 Lovely 0.9.0 的 Windows 压缩包，`WINPYTHON` 是 Windows `python.exe` 在 WSL 里的路径。`WINRUNS` 必须在 Windows 磁盘上。`WINPACKAGE` 是 Windows 版推理构建，写成 Windows 路径。
 
 - 每次运行复制一份游戏和加载器，并使用自己的 `APPDATA`、`LOCALAPPDATA`、`USERPROFILE` 和 `TEMP`。存档目录名含中文和空格。
+- 可以同时运行多个客户端，用 `--jobs` 指定数量，或分别启动多个 `launch.py`。每个客户端有自己的目录、档案、桌面和推理进程，结束时只清理自己启动的进程。
 - `evidence/host.log` 记录投递的输入。游戏内截图在 `游戏 数据/Balatro/` 下。Windows 上没有操作前后的整窗截图。
 - 没有显示出来的桌面上，窗口得不到焦点，指针位置也会在每次投递后归零。`tests/client/desktop.lua` 因此固定报告有焦点，并保留最后一次投递的位置。真实鼠标、键盘、失焦和前台窗口切换要在玩家桌面上另行检查，用到失焦的用例不能在这里运行。
 

@@ -116,6 +116,41 @@ class Window:
                     self.post(0x101, key, scan | 0xC0000000)
 
 
+def follow(ev, game, pid, window, handles):
+    """Do what the driver asks until the client ends, or until it has to be ended."""
+    number, checked, deadline = 1, 0, time.monotonic() + 250
+    while K.WaitForSingleObject(game, 20) == 258:
+        if time.monotonic() > deadline:
+            print('timeout')
+            return
+        if time.monotonic() - checked > 1:
+            checked = time.monotonic()
+            if b'Oops! The game crashed' in (ev / 'client.log').read_bytes()[-6000:]:
+                return
+        path = ev / f'click{number}'
+        if not path.exists() or not path.stat().st_size or not window.find():
+            continue
+        event = json.loads(path.read_text())
+        print(number, event, flush=True)
+        if 'watch' in event:
+            rows = below(pid)
+            for child, _ in rows:
+                if child not in handles:
+                    handles[child] = need(K.OpenProcess(0x100000, False, child))
+            (ev / f'processes{number}.json').write_text(json.dumps(rows))
+            if event['watch'] == 'kill':
+                (ev / 'killed').touch()
+                K.TerminateProcess(game, 9)
+        else:
+            if number == 1 and 'x' not in event:
+                window.play(gestures.EXPAND)
+            window.play(gestures.step(event) if event.get('step') else gestures.gesture(event, number))
+            if event['choice'] == 'restore':
+                (ev / 'captured').touch()
+        (ev / f'done{number}').touch()
+        number += 1
+
+
 def main():
     root = Path.cwd()
     ev = root / 'evidence'
@@ -149,41 +184,13 @@ def main():
     K.CloseHandle(started.thread)
     print('client', started.pid, flush=True)
 
-    window, number, handles = Window(desktop, started.pid), 1, {}
-    deadline, checked = time.monotonic() + 250, 0
-    while K.WaitForSingleObject(game, 20) == 258:
-        if time.monotonic() > deadline:
-            print('timeout')
-            K.TerminateProcess(game, 90)
-            break
-        if time.monotonic() - checked > 1:
-            checked = time.monotonic()
-            if b'Oops! The game crashed' in (ev / 'client.log').read_bytes()[-6000:]:
-                K.TerminateProcess(game, 91)
-                break
-        path = ev / f'click{number}'
-        if not path.exists() or not path.stat().st_size or not window.find():
-            continue
-        event = json.loads(path.read_text())
-        print(number, event, flush=True)
-        if 'watch' in event:
-            rows = below(started.pid)
-            for pid, _ in rows:
-                if pid not in handles:
-                    handles[pid] = need(K.OpenProcess(0x100000, False, pid))
-            (ev / f'processes{number}.json').write_text(json.dumps(rows))
-            if event['watch'] == 'kill':
-                (ev / 'killed').touch()
-                K.TerminateProcess(game, 9)
-        else:
-            if number == 1 and 'x' not in event:
-                window.play(gestures.EXPAND)
-            window.play(gestures.step(event) if event.get('step') else gestures.gesture(event, number))
-            if event['choice'] == 'restore':
-                (ev / 'captured').touch()
-        (ev / f'done{number}').touch()
-        number += 1
-    K.WaitForSingleObject(game, 5000)
+    handles = {}
+    try:
+        follow(ev, game, started.pid, Window(desktop, started.pid), handles)
+    finally:
+        # This client only, by its own handle; others may be running. One that has ended keeps its exit code.
+        K.TerminateProcess(game, 90)
+        K.WaitForSingleObject(game, 5000)
     code = W.DWORD()
     K.GetExitCodeProcess(game, C.byref(code))
     start, alive = time.monotonic(), []

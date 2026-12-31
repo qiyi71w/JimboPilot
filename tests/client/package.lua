@@ -76,7 +76,9 @@ function service.update(...)
 end
 local function measured(label)
     note('frames',label,counted,'longest',longest,'service',work)
-    assert(longest<.25 and work<.05,label..': a frame took '..longest..', the package '..work)
+    -- Drawing the full panel for the first time took up to .35 s on a busy host that renders in software. The
+    -- package's own share is what must stay small, and a wait for it would last seconds.
+    assert(longest<.5 and work<.05,label..': a frame took '..longest..', the package '..work)
     longest=nil
 end
 
@@ -143,7 +145,7 @@ function cases.Crash() run(8); wait('connected',connected); return 'kill' end
 function cases.Missing()
     run(8)
     assert(service.text()=='未找到推理包' and guide.status=='未找到推理包')
-    shot('missing'); input('key','F1'); shot('missing-full')
+    shot('missing'); measure(); input('key','F1'); frames(5); measured('panel'); shot('missing-full')
     input('click',G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'))
     wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
 end
@@ -235,7 +237,10 @@ end)
 local nativeUpdate=love.update
 function love.update(dt)
     local t=now()
-    if longest and lastFrame then longest,counted=math.max(longest,t-lastFrame),counted+1 end
+    if longest and lastFrame then
+        longest,counted=math.max(longest,t-lastFrame),counted+1
+        if t-lastFrame>.1 then note('slow',t-lastFrame,'service',work) end
+    end
     lastFrame=t
     nativeUpdate(dt)
     if not began and service.state then began=t end
