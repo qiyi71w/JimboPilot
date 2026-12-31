@@ -1,6 +1,6 @@
 # 开发与实机验证
 
-`JimboPilot/main.lua` 是 Steamodded 入口。界面和其他调用方共享 `JimboPilot.speed`：
+`JimboPilot/main.lua` 是 Steamodded 入口。各模块的职责、推理包和进程管理见[架构](architecture.md)。界面和其他调用方共享 `JimboPilot.speed`：
 
 - `current()` 读当前倍率；`override` 为 `nil` 表示使用游戏设置，数值表示显式档位。`pending` 为 `nil`、`1`、`4` 或 `"native"`。
 - `request(1)`、`request(4)` 和 `restore()` 返回是否接受请求。接受不表示已生效。改选替换待生效值；交还时直接调用 `restore()`，即使正在等待。没有需要调用方另行清理的变速定时器。
@@ -33,6 +33,45 @@
 
 当前动作收下的展示值不随来源后续改写而变化。重新分析或换动作不会沿用旧详情。面板的“耗时”来自客户端实际等待，和来源提供的“推演耗时”分开。弃牌只提示选牌进度与下一步，不接收额外说明。
 
+## 管道辅助库
+
+需要 Rust 工具链，Windows 用 MSVC 目标。在哪个系统上使用，就用那个系统的 Python 构建：
+
+```sh
+python3 pipe/build.py --target-dir "$BUILD"
+```
+
+`BUILD` 指向仓库外的目录。脚本把 `libjimbopilot_pipe.so` 或 `jimbopilot_pipe.dll` 放进 `JimboPilot/bin/`，这个目录不提交。从 WSL 构建 Windows 版时，用 Windows 的 `python.exe` 运行同一脚本，用 `--cargo` 指定 `cargo.exe`，两个路径都写成 Windows 形式。隔离客户端会连同 `bin/` 一起复制模组，所以先构建再测试。
+
+## 开发用推理包
+
+`tests/packages/` 有两个只用于测试的包，都以 `p4a8-dev1-counts` 的身份安装，不随模组发布：
+
+- `adapter.py` 在现有推理构建外面实现 `counts-v1` 消息，计数直接调用构建自带的代码。
+- `fake.py` 按 `script.json` 应答，用来制造没有握手、半行、超长行、突然退出、字段不符和迟到消息。
+
+`install.py` 把其中一个装进游戏数据目录。构建只以链接方式引用，不会被改写。
+
+```sh
+python3 tests/packages/install.py --build "$PACKAGE" --data "$DATA"
+python3 tests/packages/install.py --build "$PACKAGE" --data "$DATA" --script '["exit", "ready"]'
+```
+
+`offline.py` 不启动游戏，在 LuaJIT 里运行模组自己的 `service.lua` 和 `pipe.lua`：
+
+```sh
+offline() { part=$1; shift; python3 tests/packages/offline.py "$part" --luajit "$LUAJIT" --json "$CACHE/smods/libs/json/json.lua" --build "$PACKAGE" "$@"; }
+offline replay --samples "$SAMPLES" --run "$RUNS/replay"
+offline resume --samples "$SAMPLES" --run "$RUNS/resume"
+offline faults --run "$RUNS/faults"
+```
+
+`LUAJIT` 在 Linux 上是客户端的 `libluajit-5.1.so.2`，在 Windows 上是游戏目录的 `lua51.dll`。`SAMPLES` 包含同端构建的 `requests.jsonl` 和 `answers.jsonl`。`--run` 必须是新目录。运行目录里的路径含中文和空格。
+
+- `replay`：全部请求经桥接和适配包执行，动作必须与直接调用构建的结果一致。
+- `resume`：每个页面都用自己的计数重新登记一次，再随机选 12 处结束进程、用保存的计数恢复，后续各页的计数必须逐字节相同。最后检查各种登记错误和新页面对旧询问的取代。
+- `faults`：缺少包或辅助库、清单和握手不符、各种故障、处理顺序、重启上限和手动重试。时钟由脚本拨快，不实际等待 90 秒。
+
 ## 隔离客户端
 
 只在独立测试环境运行。需要 Linux x64、Python 3.11+、Xvfb、xauth、xdotool、ImageMagick 的 `import`、[匹配版本](features/speed.md)的游戏归档和加载器。`GAME` 指向只读游戏归档，`CACHE` 包含 `squashfs-root/bin/love`、`squashfs-root/lib/`、`liblovely.so` 和 `smods/`。`RUNS` 指向仓库外的专用绝对路径。不要把 `tests/client` 装入玩家目录。
@@ -51,6 +90,37 @@ python3 tests/compare.py "$RUNS/$L_R1" "$RUNS/$L_1A" "$RUNS/$L_1B" "$RUNS/$L_4A"
 每次启动新建 HOME、XDG 目录和私有显示。`R` 只载入加载器和外部观察驱动；其他档位通过真实窗口点击调速。驱动固定种子、起点和牌桌操作，走游戏回调和牌区重排。M 在第八底注设置压力局面，20 步至胜利；L 连跳两盲，7 步至失败。将命令中的 24 改成 12，使用新运行名独立复测。避免同时跑其他重负载任务。
 
 `evidence/` 下的 `trial.json` 记录参数与负载，`timing` 记录时钟、帧、请求与生效，`trace` 记录规则轨迹，`visual` 单列已确认的表现事件。隐藏随机诊断仅供隔离离线比较。`result` 为 `ok` 仅表示走完路线，还需比较器退出 0。遇到首差保留两份原始轨迹；原生自身不一致时不判等。只对完整一致的样本，取从提交到下一就绪的实秒总和，以两条路线首个 R 之和除以各自两次 4× 的均值之和。
+
+### Windows 客户端
+
+从 WSL 用同一个 `tests/launch.py` 运行 Windows 客户端。它在 WSL 里准备目录，再由 `tests/desktop.py` 用 Windows Python 启动游戏。客户端运行在单独创建的桌面上，输入直接投递到它的窗口，不占用玩家的桌面、鼠标和键盘。
+
+```sh
+winrun() { python3 tests/launch.py --game "$WINGAME" --lovely "$LOVELY" --python "$WINPYTHON" --cache "$CACHE" --runs "$WINRUNS" "$@"; }
+winrun --build "$WINPACKAGE" P-Step-24
+```
+
+`WINGAME` 是含 `Balatro.exe` 和配套 DLL 的只读目录，`LOVELY` 是 Lovely 0.9.0 的 Windows 压缩包，`WINPYTHON` 是 Windows `python.exe` 在 WSL 里的路径。`WINRUNS` 必须在 Windows 磁盘上。`WINPACKAGE` 是 Windows 版推理构建，写成 Windows 路径。
+
+- 每次运行复制一份游戏和加载器，并使用自己的 `APPDATA`、`LOCALAPPDATA`、`USERPROFILE` 和 `TEMP`。存档目录名含中文和空格。
+- `evidence/host.log` 记录投递的输入。游戏内截图在 `游戏 数据/Balatro/` 下。Windows 上没有操作前后的整窗截图。
+- 没有显示出来的桌面上，窗口得不到焦点，指针位置也会在每次投递后归零。`tests/client/desktop.lua` 因此固定报告有焦点，并保留最后一次投递的位置。真实鼠标、键盘、失焦和前台窗口切换要在玩家桌面上另行检查，用到失焦的用例不能在这里运行。
+
+## 推理包进程
+
+```sh
+run --build "$PACKAGE" P-Live-24 P-Kill-24 P-Quit-24 P-Crash-24 P-Missing-24
+run --build "$PACKAGE" P-Silent-24 P-Half-24 P-Long-24 P-Exit-24 P-Step-24
+```
+
+`P` 使用 `tests/client/package.lua`，两个平台都能运行。先构建管道辅助库。`evidence/processes*.json` 列出游戏的全部子进程，`evidence/left.json` 是游戏结束后仍在运行的进程，`left` 必须为空。
+
+- Live、Kill 用适配包。先进白注局，不应启动进程；再进金注局，等待连接，回主菜单、换局、关闭再开启助手，进程编号不变。Live 正常退出，Kill 由测试工具强制结束游戏。
+- Quit、Crash 用假包，它还带一个不读输入的子进程，分别正常退出和强制结束。
+- Missing 没有安装包，检查提示后手动选盲。
+- Silent 实际等满 90 秒，Half 只发半行。等待期间授权一次单步再按 F10，然后按 F8 关闭助手。`timing` 的 `key` 行记录按键处理前后的状态，`frames` 行记录帧数和最长一帧。
+- Long、Exit 连续故障三次后停止。Exit 按 F4 重试并连上。
+- Step 由受控建议给出指引，手动选盲，再单步出牌一次。
 
 ## 手动指引实机对照
 
