@@ -31,10 +31,13 @@ function speed.idle()
         or c.locks.frame_set or c.locks.frame or c.dragging.target or (G.GAME.STOP_USE or 0) > 0 then return false end
     for _, queue in pairs(G.E_MANAGER.queues) do
         for _, event in ipairs(queue) do
-            -- Only the perpetual background spin survives a settled decision in this build.
+            -- Two events outlive a settled decision in this build: the background
+            -- spin, and the pulse of a Joker that is ready to trigger.
             if event.blocking then return false end
             local src = debug.getinfo(event.func, 'S')
-            if src.linedefined ~= 2360 or not src.short_src:match('game.lua$') then return false end
+            local spin = src.linedefined == 2360 and src.short_src:match('game.lua$')
+            local pulse = src.linedefined == 1317 and src.short_src:match('functions/common_events.lua$')
+            if not spin and not (pulse and not event.blockable) then return false end
         end
     end
     return true

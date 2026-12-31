@@ -1,4 +1,4 @@
-local cardView, revealed, ready = ...
+local cardView, revealed = ...
 local reorder, executor = {}, {}
 local labels = {hand='移动手牌',jokers='移动小丑牌'}
 
@@ -48,23 +48,6 @@ local function facts(point)
         if face.selected~=not not card.highlighted or G.CONTROLLER.dragging.target==card then point.started=true end
     end
     return true
-end
-
-function reorder.view(point,view,history)
-    local movable
-    for name in pairs(labels) do
-        local list = point.areas[name]
-        if list and list.reorder then
-            view.areas[name].reorder, movable = true, true
-        end
-    end
-    if movable then view.actions[#view.actions+1] = 'reorder' end
-    if history.orders then
-        view.orders = {}
-        for i,entry in ipairs(history.orders) do
-            view.orders[i] = {area=entry.area,round=entry.round,order={unpack(entry.order)}}
-        end
-    end
 end
 
 local function index(n,limit)
@@ -126,55 +109,12 @@ function reorder.selectionChanged(point)
     return false
 end
 
--- Keep positions relative to the first settled row with this membership,
--- independent of requests, revisions and grants. Never serialize the keys.
-local rows = {}
+-- A card that left and came back breaks the continuity of its row.
 local departures = {hand=0,jokers=0}
 function reorder.leave(card)
     for name in pairs(labels) do
-        if card.area and card.area==G[name] then
-            rows[name]=nil
-            departures[name]=departures[name]+1
-        end
+        if card.area and card.area==G[name] then departures[name]=departures[name]+1 end
     end
-end
-
-function reorder.reset()
-    rows.hand, rows.jokers = nil, nil
-end
-
-local function observeRow(history,phase,name,area)
-    local cards = area and area.cards
-    if not cards or #cards<2 or area.REMOVED then rows[name]=nil; return end
-    local row = rows[name]
-    if row and (area~=row.area or #row~=#cards or row.phase~=phase or row.round~=G.GAME.round) then row=nil end
-    local changed = false
-    for i,c in ipairs(cards) do
-        if c.area~=area or c.REMOVED or c.rank~=i then return end
-        if row and not row.slots[c] then row=nil end
-        if row and row[i]~=c then changed=true end
-    end
-    if row and not changed then return end
-    if not ready(phase) or not area.states.visible then return end
-    for _,c in ipairs(cards) do if c.states.drag.is or not c.states.visible then return end end
-    if not row then
-        row = {area=area,phase=phase,round=G.GAME.round,slots={}}
-        for i,c in ipairs(cards) do row.slots[c]=i end
-        rows[name]=row
-    else
-        local order = {}
-        for i,c in ipairs(cards) do order[i]=row.slots[c] end
-        history.orders = history.orders or {}
-        history.orders[#history.orders+1] = {area=name,round=row.round,order=order}
-    end
-    for i,c in ipairs(cards) do row[i]=c end
-end
-
-function reorder.observe(history,phase)
-    if not phase then reorder.reset(); return end
-    if G.CONTROLLER.dragging.target then return end
-    observeRow(history,phase,'jokers',G.jokers)
-    observeRow(history,phase,'hand',(phase=='hand' or phase=='pack') and G.hand)
 end
 
 function reorder.refresh(a,ready)

@@ -41,20 +41,20 @@ local function input(target,py,drag)
 end
 local function source(view,reply)
     requests[#requests+1]={view=view,reply=reply}
-    save('request'..#requests..'.json',JSON.encode(view))
-    note('request',#requests,view.phase,view.blind,view.round,view.dollars,view.payout)
+    save('request'..#requests..'.json',JimboPilot.page.encode(view))
+    note('request',#requests,view.state,view.blind_on_deck,view.round,view.dollars,view.round_dollars)
 end
-local function decision(phase,previous)
-    wait(phase,function()
+local function decision(state,previous)
+    wait(state,function()
         local req=requests[#requests]
-        return req and req~=previous and req.view.phase==phase and speed.ready()
+        return req and req~=previous and req.view.state==state and speed.ready()
     end)
     frames(8)
     return requests[#requests]
 end
 local function offer(req,kind,revision)
     local action={kind=kind}
-    if kind~='cash' then action.blind=req.view.blind end
+    if kind~='cash' then action.blind=req.view.blind_on_deck end
     local ok=req.reply{protocol=1,revision=revision or 1,action=action}
     note('offer',kind,revision,ok,guide.status)
     return ok
@@ -97,7 +97,7 @@ local function findButton(callback)
 end
 local function button(req,kind)
     if kind=='cash' then return assert(findButton('cash_out')) end
-    local name=req.view.blind
+    local name=req.view.blind_on_deck
     local box=G.blind_select_opts[name:lower()]
     if kind=='select' then return box:get_UIE_by_ID('select_blind_button') end
     return box:get_UIE_by_ID('tag_'..name).children[2]
@@ -245,7 +245,7 @@ local function hiddenPair(req,kind)
     rng.seed='HIDDEN'; deck[1],deck[2]=deck[2],deck[1]
     G.shop_jokers={cards={{cost=909}}}
     guide.analyze()
-    local fresh=decision(req.view.phase,req)
+    local fresh=decision(req.view.state,req)
     G.shop_jokers=shop
     rng.seed=seed; deck[1],deck[2]=deck[2],deck[1]
     assert(same(req.view,fresh.view) and not offer(req,kind,8))
@@ -267,7 +267,7 @@ local function guard(req,kind,node,name)
     shot(name..'-invalid'); input('F2')
     local function renew()
         guide.analyze()
-        local nextReq=decision(req.view.phase,req)
+        local nextReq=decision(req.view.state,req)
         assert(not offer(req,kind,3) and offer(nextReq,kind) and guide.target()==node)
         req=nextReq
     end
@@ -321,25 +321,25 @@ local function presses(req,kind,node,name)
     assert(#requests==n and guide.plan()==plan and guide.target()==node)
     shot(name..'-retained')
     guide.analyze()
-    req=decision(req.view.phase,req)
+    req=decision(req.view.state,req)
     assert(#requests==n+1 and not guide.plan())
     gesture(true)
-    local fresh=decision(req.view.phase,req)
+    local fresh=decision(req.view.state,req)
     assert(#requests==n+2 and same(req.view,fresh.view) and not guide.plan())
     req=fresh
     gesture(false)
     return req
 end
-local function act(req,kind,phase)
+local function act(req,kind,state)
     if case=='G' then req=hiddenPair(req,kind) end
     local node=button(req,kind)
-    local name=kind..'-'..req.view.blind
+    local name=kind..'-'..req.view.blind_on_deck
     assert(offer(req,kind) and guide.target()==node)
     local plan=guide.plan()
     if not gate.kind then instrument(plan.executor) end
     gate.kind,gate.target=kind,node
     local accepted,sent,started=gate.accepted,gate.sent,gate.started
-    note('target',name,node,node.config.button,plan.label,req.view.payout)
+    note('target',name,node,node.config.button,plan.label,req.view.round_dollars)
     shot(name)
     frames(12)
     assert(gate.accepted==accepted and gate.sent==sent and guide.target()==node)
@@ -365,7 +365,7 @@ local function act(req,kind,phase)
         input('F10')
     end
     assert(not offer(req,kind,2) and not guide.target())
-    local nextReq=decision(phase,req)
+    local nextReq=decision(state,req)
     assert(not step.pending and not offer(req,kind,3))
     if case=='P' then assert(requests[#requests-1]==req) end
     local count=(case=='M' or case=='G' or case=='P') and 0 or 1
@@ -406,43 +406,41 @@ local function play()
     input(G.buttons:get_UIE_by_ID('play_button'))
 end
 local function reward(req)
-    local hand=act(req,'select','hand')
-    assert(hand.view.round==1 and hand.view.blind=='Small' and hand.view.activeBlind.key=='bl_small')
+    local hand=act(req,'select','SELECTING_HAND')
+    assert(hand.view.round==1 and hand.view.blind_on_deck=='Small' and hand.view.blind.name=='Small Blind')
     play()
     wait('evaluating',function() return G.STATE==G.STATES.ROUND_EVAL end)
     assert(not guide.target() and not speed.ready() and not findButton('cash_out'))
     shot('before-cash')
-    local cash=decision('cash')
-    assert(cash.view.payout==11 and cash.view.dollars==40 and table.concat(cash.view.actions,',')=='cash,reorder')
-    assert(#cash.view.areas.jokers.cards==5 and cash.view.areas.jokers.reorder and not cash.view.areas.hand)
-    assert(cash.view.reward==3 and cash.view.required==50000 and cash.view.score==G.GAME.chips)
+    local cash=decision('ROUND_EVAL')
+    assert(cash.view.round_dollars==11 and cash.view.dollars==40 and cash.view.chips==G.GAME.chips)
+    assert(#cash.view.jokers==5 and #cash.view.hand==0 and cash.view.blind_states.Small=='Defeated')
     if route=='C' then return unknown(cash,'cash') end
-    local shop=act(cash,'cash','shop')
+    local shop=act(cash,'cash','SHOP')
     assert(shop.view.dollars==51 and G.GAME.previous_round.dollars==51 and not G.round_eval)
     if case=='M' or case=='G' then assert(gate.waitCaptured) end
-    local entry=shop.view.history[#shop.view.history-1]
-    assert(entry.phase=='cash' and entry.payout==11)
     local slot=G.shop_jokers.cards[1]
     assert(offer(shop,'cash')==false and not guide.target())
     input(assert(findButton('reroll_shop')))
-    local fresh=decision('shop',shop)
-    assert(fresh.view.dollars==51-shop.view.rerollCost and slot~=G.shop_jokers.cards[1])
+    local fresh=decision('SHOP',shop)
+    assert(fresh.view.dollars==51-shop.view.reroll_cost and slot~=G.shop_jokers.cards[1])
     assert(not offer(cash,'cash',4))
     note('legal reroll',slot,G.shop_jokers.cards[1],fresh.view.dollars)
 end
 local function skips(req)
     for i,tag in ipairs({'tag_investment','tag_double'}) do
-        assert(req.view.blinds[i].tag==tag and req.view.actions[2]=='skip')
-        req=act(req,'skip','blind')
-        assert(req.view.blind==(i==1 and 'Big' or 'Boss') and req.view.tags[i]==tag)
-        assert(G.GAME.skips==i and G.GAME.round==0)
-        assert(req.view.history[i].tag==tag and req.view.blindProgress[i==1 and 'Small' or 'Big']=='Skipped')
+        local slot=i==1 and 'Small' or 'Big'
+        assert(req.view.blind_tags[slot]==tag)
+        req=act(req,'skip','BLIND_SELECT')
+        assert(req.view.blind_on_deck==(i==1 and 'Big' or 'Boss') and req.view.tag_info[i].key==tag)
+        assert(req.view.skips==i and G.GAME.skips==i and G.GAME.round==0)
+        assert(req.view.blind_states[slot]=='Skipped')
     end
-    assert(#req.view.actions==1 and req.view.actions[1]=='select' and not offer(req,'skip'))
+    assert(not offer(req,'skip') and guide.status=='建议不可用')
     assert(not guide.target() and not step.start())
-    guide.analyze(); req=decision('blind',req)
-    local hand=act(req,'select','hand')
-    assert(hand.view.activeBlind.key=='bl_psychic' and hand.view.round==1)
+    guide.analyze(); req=decision('BLIND_SELECT',req)
+    local hand=act(req,'select','SELECTING_HAND')
+    assert(hand.view.blind.name=='The Psychic' and hand.view.round==1)
     for i=1,4 do
         play()
         if i<4 then
@@ -457,38 +455,33 @@ end
 local function dynamic(req)
     local key,field=unpack(amounts[route])
     local tag=button(req,'skip').config.ref_table
-    local function check(view)
+    -- The guidance names the amount of the native tooltip.
+    local function check(r)
         local visible=tag:get_uibox_table(nil,true)[2]
-        note('tooltip',key,visible,view.blinds[1].tagDollars)
-        assert(view.blinds[1].tag==key and view.blinds[1].tagDollars==visible)
+        assert(r.view.blind_tags.Small==key and offer(r,'skip'))
+        local label=guide.plan().label
+        note('tooltip',key,visible,label)
+        assert(label:sub(-#tostring(visible)-1)=='$'..visible)
         return visible
     end
-    local first=check(req.view)
-    assert(offer(req,'skip'))
+    local first=check(req)
     instrument(guide.plan().executor)
     gate.kind,gate.target='skip',button(req,'skip')
     local old=hold()
     G.GAME[field]=6
     assert(not offer(req,'skip',2) and not guide.target() and step.status=='已停止')
     gate.stale(old); gate.hold=false
-    local changed=decision('blind',req)
-    local dollars=check(changed.view)
+    local changed=decision('BLIND_SELECT',req)
+    local dollars=check(changed)
     assert(first~=dollars and not same(req.view,changed.view) and gate.sent==0)
     tag.hide_ability=true
-    local hidden=decision('blind',changed)
-    assert(hidden.view.blinds[1].tag=='unknown' and not hidden.view.blinds[1].tagDollars)
-    local config=tag.config
-    tag.config={}
-    guide.analyze()
-    local other=decision('blind',hidden)
-    tag.config=config
-    assert(same(hidden.view,other.view))
-    note('hidden amount pair equal',key)
+    local hidden=decision('BLIND_SELECT',changed)
+    assert(offer(hidden,'skip') and guide.plan().label:find('未知标签') and not guide.plan().label:find('$',1,true))
     tag.hide_ability=nil
-    local open=decision('blind',other)
+    local open=decision('BLIND_SELECT',hidden)
     assert(same(open.view,changed.view))
-    local big=act(open,'skip','blind')
-    assert(big.view.blind=='Big' and big.view.dollars==open.view.dollars+dollars)
+    local big=act(open,'skip','BLIND_SELECT')
+    assert(big.view.blind_on_deck=='Big' and big.view.dollars==open.view.dollars+dollars)
 end
 local function section(name)
     wait('tutorial '..name,function()
@@ -500,24 +493,19 @@ local function section(name)
     wait('closed '..name,function() return not G.OVERLAY_TUTORIAL end)
 end
 local function tutorial(req)
+    local null=JimboPilot.page.null
     assert(not G.SETTINGS.tutorial_complete and not G.SETTINGS.tutorial_progress.completed_parts.shop_1)
-    for i,name in ipairs({'small','big'}) do
-        assert(not G.blind_select_opts[name]:get_UIE_by_ID('tag_container').states.visible)
-        assert(not req.view.blinds[i].tag and not req.view.blinds[i].tagDollars)
+    for _,slot in ipairs({'Small','Big'}) do
+        assert(not G.blind_select_opts[slot:lower()]:get_UIE_by_ID('tag_container').states.visible)
+        assert(req.view.blind_tags[slot]==null and G.GAME.round_resets.blind_tags[slot])
     end
-    assert(#req.view.actions==1 and not req.view.history[1].tag and not offer(req,'skip') and not step.start())
+    assert(#req.view.orbital_choices==0 and not offer(req,'skip') and not step.start())
     shot('concealed')
     guide.analyze()
-    local hidden=decision('blind',req)
-    local hands,discards=G.GAME.hands_played,G.GAME.unused_discards
-    G.GAME.hands_played=3; G.GAME.unused_discards=4
-    guide.analyze()
-    local other=decision('blind',hidden)
-    G.GAME.hands_played=hands; G.GAME.unused_discards=discards
-    assert(same(hidden.view,other.view) and offer(other,'select'))
-    note('concealed pair equal')
+    local other=decision('BLIND_SELECT',req)
+    assert(same(req.view,other.view) and offer(other,'select'))
     input(button(other,'select'))
-    section('first_hand'); decision('hand')
+    section('first_hand'); decision('SELECTING_HAND')
     shot('tutorial-hand')
     -- The native TUTORIAL deal: keep 9, 7 and 5 for the next straight.
     for i,slots in ipairs({{1,2,3,5,8},{2,3,4,6,7},{1},{1}}) do
@@ -528,23 +516,21 @@ local function tutorial(req)
             frames(8); note('tutorial score',G.GAME.chips)
         end
     end
-    local cash=decision('cash')
+    local cash=decision('ROUND_EVAL')
     input(button(cash,'cash'))
-    section('shop'); decision('shop')
+    section('shop'); decision('SHOP')
     input(G.shop:get_UIE_by_ID('next_round_button'))
     section('big_blind')
-    local big=decision('blind',other)
+    local big=decision('BLIND_SELECT',other)
     local tag=button(big,'skip').config.ref_table
     local dollars=tag:get_uibox_table(nil,true)[2]
     assert(not G.SETTINGS.tutorial_complete and G.SETTINGS.tutorial_progress.completed_parts.shop_1)
     assert(G.blind_select_opts.big:get_UIE_by_ID('tag_container').states.visible)
-    assert(big.view.blind=='Big' and big.view.actions[2]=='skip' and big.view.blinds[2].tag=='tag_garbage')
-    assert(not big.view.blinds[1].tag and not big.view.blinds[1].tagDollars)
-    assert(big.view.blinds[2].tagDollars==dollars and not offer(other,'select',2))
+    assert(big.view.blind_on_deck=='Big' and big.view.blind_tags.Big=='tag_garbage' and not offer(other,'select',2))
     note('unlocked',G.SETTINGS.tutorial_complete,tag.key,dollars)
-    local boss=act(big,'skip','blind')
-    assert(boss.view.blind=='Boss' and boss.view.dollars==big.view.dollars+dollars)
-    assert(#boss.view.actions==1 and boss.view.actions[1]=='select' and not offer(boss,'skip') and not step.start())
+    local boss=act(big,'skip','BLIND_SELECT')
+    assert(boss.view.blind_on_deck=='Boss' and boss.view.dollars==big.view.dollars+dollars)
+    assert(not offer(boss,'skip') and not step.start())
     frames(24); assert(G.GAME.blind_on_deck=='Boss' and gate.sent==1)
 end
 local function run()
@@ -566,7 +552,7 @@ local function run()
     assert(speed.request(rate) and speed.current()==rate)
     assert(guide.status=='当前推理包不支持此难度' and not guide.target())
     guide.setSource(source)
-    local req=decision('blind')
+    local req=decision('BLIND_SELECT')
     note('initial',route,case,rate,fps)
     if route=='T' then tutorial(req)
     elseif amounts[route] then dynamic(req)

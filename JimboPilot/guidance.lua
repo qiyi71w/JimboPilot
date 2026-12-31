@@ -1,7 +1,7 @@
 local scene, speed, environment, service = ...
 local preference = 'jimbopilot-mode'
 local guidance = {enabled=love.filesystem.read(preference) ~= 'off', visible=true}
-local source, run, profile, history, point, request, action, expired
+local source, run, profile, point, request, action, expired, settled
 
 local function clear(status)
     if action then JimboPilot.step.cancel() end
@@ -109,10 +109,12 @@ local function receive(token, result)
 end
 
 local function ask()
+    local view,reason = scene.page.read(point.phase)
+    if not view then return clear(reason) end
     local token = {start=love.timer.getTime(),waiting=expired and '指引失效，等待建议' or '等待建议'}
     clear(token.waiting)
     request = token
-    source(scene.view(point,history),function(result) return receive(token,result) end)
+    source(view,function(result) return receive(token,result) end)
 end
 
 function guidance.analyze()
@@ -137,7 +139,7 @@ end
 function guidance.toggle()
     guidance.enabled = not guidance.enabled
     guidance.analyze()
-    if not guidance.enabled then speed.restore(); scene.track(nil) end
+    if not guidance.enabled then speed.restore() end
     guidance.saveFailed = not love.filesystem.write(preference,guidance.enabled and 'on' or 'off')
 end
 
@@ -205,18 +207,15 @@ function guidance.target()
 end
 
 function guidance.update()
+    local previous = settled
+    settled = nil
     local nextRun = currentRun()
     if nextRun ~= run or profile ~= G.SETTINGS.profile then
-        run, profile, history = nextRun, G.SETTINGS.profile, {submissions={},transactions={},packs={}}
-        scene.track(nil)
+        run, profile = nextRun, G.SETTINGS.profile
         guidance.analyze()
     end
     if not run or not guidance.enabled then return end
     if not environment.supported then return clear(environment.reason) end
-    scene.track(history.submissions)
-    scene.shop.track(history.transactions)
-    scene.pack.track(history.packs)
-    scene.reorder.observe(history,scene.phase())
     if JimboPilot.step.pending then guidance.status = '结果待确认'; return end
     if not source then guidance.status, guidance.hint = service.text(); return end
     if point and (not current() or (point.started and request and not action)) then retire() end
@@ -226,16 +225,12 @@ function guidance.update()
     end
     local phase = scene.phase()
     if not phase or not scene.ready(phase) then return end
+    -- One quiet frame can fall between two animations. Trust the second.
+    settled = phase
+    if previous ~= phase then return end
     local reason
     point, reason = scene.capture(phase)
     if not point then return clear(reason) end
-    local last = history[#history]
-    if not last or last.phase ~= phase or last.blind ~= point.blind or last.ante ~= point.ante or last.round ~= point.round then
-        last = {phase=phase,blind=point.blind,ante=point.ante,round=point.round}
-        history[#history+1] = last
-    end
-    if point.select then last.rule, last.tag = point.choices[point.blind].key, point.tagKey end
-    if point.cash then last.payout = point.payout end
     ask()
     if request then check() end
 end

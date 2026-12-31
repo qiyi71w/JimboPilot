@@ -5,7 +5,7 @@ local pipe = assert(SMODS.load_file('pipe.lua'))(SMODS.current_mod.path..'bin/')
 local service = assert(SMODS.load_file('service.lua'))(assert(SMODS.load_file('package.lua'))(), pipe)
 local guidance = assert(SMODS.load_file('guidance.lua'))(scene, speed, environment, service)
 local step = assert(SMODS.load_file('step.lua'))(guidance, speed)
-JimboPilot = {speed = speed, guidance = guidance, step = step, service = service}
+JimboPilot = {speed = speed, guidance = guidance, step = step, service = service, page = scene.page}
 
 local update = love.update
 function love.update(dt)

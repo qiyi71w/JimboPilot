@@ -151,7 +151,7 @@ def launch(args, case):
     if source.count(anchor) != 1:
         raise ValueError('Unexpected Steamodded boot sequence')
     driver = {'B': 'blind', 'S': 'step', 'Y': 'consume', 'D': 'shop', 'C': 'round', 'O': 'reorder', 'J': 'joint', 'K': 'pack',
-              'P': 'package'}.get(route, 'main')
+              'P': 'package', 'V': 'page'}.get(route, 'main')
     probes = ['desktop', driver] if args.lovely else [driver]
     loader.write_text(source.replace(anchor, anchor + ''.join(f"\n    dofile(os.getenv('HOME')..'/probe/{name}.lua')" for name in probes)))
     if route == 'U' or (route == 'B' and mode == 'U'):
