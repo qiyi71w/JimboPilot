@@ -127,6 +127,7 @@ local function route()
     for field,least in pairs({enable_eternals_in_shop=4,enable_perishables_in_shop=7,enable_rentals_in_shop=8}) do
         assert((rules[field] or false)==(stake>=least),field)
     end
+    assert(stake>1 or requests[1].text:find('"modifiers":{}',1,true),'White Stake has no modifiers')
     assert(#v.locked>0,'a fresh profile has locked cards')
     for i,slot in ipairs({'Small','Big','Boss'}) do
         v=go({kind='select'},'SELECTING_HAND')

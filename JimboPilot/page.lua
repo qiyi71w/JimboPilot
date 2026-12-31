@@ -3,13 +3,15 @@
 -- need earlier pages belong to the reader of the page.
 local page = {null=newproxy()}
 local null = page.null
+-- Marks a table of named values that can be empty. A bare {} is a list.
+local named_values = {}
 
 -- Keys in order, so that equal pages are equal bytes.
 function page.encode(value)
     if value == null then return 'null' end
     if type(value) ~= 'table' then return JSON.encode(value) end
     local row = {}
-    if value[1] ~= nil or next(value) == nil then
+    if value[1] ~= nil or next(value) == nil and getmetatable(value) ~= named_values then
         for i,item in ipairs(value) do row[i] = page.encode(item) end
         return '['..table.concat(row,',')..']'
     end
@@ -256,7 +258,7 @@ function page.read(phase)
     end
     view.starting_params = copy(g.starting_params,'ante_scaling no_faces erratic_suits_and_ranks',
         {play_limit=null,discard_limit=null})
-    view.modifiers = {}
+    view.modifiers = setmetatable({},named_values)
     for name,value in pairs(g.modifiers) do
         if name == 'no_blind_reward' then view.modifiers['no_blind_reward.Small'] = value.Small
         else view.modifiers[name] = value end
