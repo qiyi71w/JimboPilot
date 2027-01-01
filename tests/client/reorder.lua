@@ -278,7 +278,7 @@ local function visibility(area,a)
     local shown=fresh()
     assert(not shown.view[name][1].unknown and not same(pair.view,shown.view))
     for _,moves in ipairs({{},{{card=0,to=2}},{{card=1,to=1}},{{card=1,to=2.5}},
-        {{card=1,to=2},{card=1,to=3}},{{card=1,to=2},[3]={card=2,to=3}}}) do
+        {{card=1,to=2},{card=1,to=2}},{{card=1,to=2},[3]={card=2,to=3}}}) do
         assert(not offer(fresh(),1,moves) and not step.start())
     end
     local req=fresh()

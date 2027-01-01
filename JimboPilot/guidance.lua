@@ -4,13 +4,11 @@ local guidance = {enabled=love.filesystem.read(preference) ~= 'off', visible=tru
 local source, standing, follow, down, run, profile, point, request, action, expired, settled
 
 -- `reason` tells why there is no advice, `hint` what the player can do.
--- `manual` is advice in words, for what the player has to carry out.
 local function clear(status)
     if action then JimboPilot.step.cancel() end
     request, action = nil, nil
-    if point then point.reorder = nil end
-    guidance.status, guidance.reason, guidance.hint = status, nil, nil
-    guidance.manual, guidance.elapsed = nil, nil
+    if point then point.moves = nil end
+    guidance.status, guidance.reason, guidance.hint, guidance.elapsed = status, nil, nil, nil
     return false
 end
 
@@ -26,15 +24,22 @@ local function currentRun()
         and G.STATE ~= G.STATES.GAME_OVER then return G.GAME end
 end
 
+-- A grant that ended after moving a card left a table that this advice was
+-- not given for. The rest of it is not done, and not shown either.
+local function abandoned()
+    return action and action.moved and not JimboPilot.step.holds(action)
+end
+
 local function current()
-    if not point or run ~= currentRun() or profile ~= G.SETTINGS.profile or not scene.current(point,action) then return false end
+    if not point or run ~= currentRun() or profile ~= G.SETTINGS.profile or abandoned()
+        or not scene.current(point,action) then return false end
     if action then return true end
     if point.answered then return not scene.moved(point) end
     return not scene.reorder.selectionChanged(point)
 end
 
 local function retire()
-    expired = action and (point.phase=='hand' or action.shop or action.pack or action.kind=='reorder')
+    expired = action and (point.phase=='hand' or action.shop or action.pack or action.moves) and not abandoned()
         and not scene.submitted(point) and run==currentRun() and scene.phase()==point.phase
     scene.release()
     point = nil
@@ -48,13 +53,6 @@ end
 
 local function finite(n)
     return type(n)=='number' and math.abs(n)<math.huge
-end
-
-local function words(manual)
-    if type(manual)~='table' or not label(manual.label) then return end
-    local lines = {}
-    for i,line in ipairs(type(manual.lines)=='table' and manual.lines or {}) do lines[i]=label(line) or nil end
-    return {label=manual.label,lines=lines}
 end
 
 -- The provider keeps its tables. Only copy display values for this revision.
@@ -73,6 +71,27 @@ local function details(d)
         end
     end
     if next(out) then return out end
+end
+
+-- Every part of an action is bound to the table of the request, before any
+-- card moves. Moves come first. The rest waits for them as `final`, and one
+-- grant covers both.
+local function bind(a)
+    local moves
+    if a.kind == 'reorder' or a.moves ~= nil then
+        moves = scene.reorder.bind(point,a)
+        if not moves or a.kind == 'reorder' then return moves end
+    end
+    local part
+    if point.shop and a.kind=='open' or point.pack and (a.kind=='pick' or a.kind=='pass') then part = scene.pack
+    elseif a.kind=='use' then part = scene.consume
+    elseif a.kind=='sell' or point.shop and scene.shop.kinds[a.kind] then part = scene.shop
+    elseif scene.round.owns(a.kind) and (point.select or point.cash) then part = scene.round
+    elseif point.phase == 'hand' then part = scene.hand
+    else return end
+    local plan,reason = part.bind(point,a)
+    if plan and moves then plan.moves,plan.final,plan.executor = moves,plan.executor,scene.reorder.executor end
+    return plan,reason
 end
 
 -- A fresh callback is the request token. It authorizes no game operation,
@@ -103,40 +122,16 @@ local function receive(token, result)
     end
     token.revision = rev
     local a = result.action
-    local manual = a == nil and words(result.manual)
-    if manual then
-        settle(manual.label)
-        request = token
-        guidance.manual, guidance.elapsed = manual, love.timer.getTime()-token.start
-        return true
-    end
     if a == nil then return settle('暂无建议') end
     if type(a) ~= 'table' then return settle('建议不可用') end
     clear('等待就绪')
     request = token
-    if a.kind == 'reorder' then
-        action = scene.reorder.bind(point,a)
-        if not action then return settle('建议不可用') end
-    elseif point.shop and a.kind=='open' or point.pack and (a.kind=='pick' or a.kind=='pass') then
-        local reason
-        action,reason = scene.pack.bind(point,a)
-        if not action then return settle(reason or '建议不可用') end
-    elseif a.kind=='use' then
-        action = scene.consume.bind(point,a)
-        if not action then return settle('建议不可用') end
-    elseif point.phase == 'shop' and scene.shop.kinds[a.kind] then
-        local reason
-        action, reason = scene.shop.bind(point,a)
-        if not action then return settle(reason or '建议不可用') end
-    elseif scene.round.owns(a.kind) and (point.select or point.cash) then
-        action = scene.round.bind(point,a)
-        if not action then return settle('建议不可用') end
-    elseif point.phase == 'hand' then
-        action = scene.hand.bind(point,a)
-        if not action then return settle('建议不可用') end
-    else return settle('建议不可用') end
+    local reason
+    action,reason = bind(a)
+    if not action then return settle(reason or '建议不可用') end
     point.answered = nil
     point.useItem = action.kind=='use' and action.item or nil
+    point.sale = action.inventory
     if action.kind~='discard' then action.details=details(result.details) end
     guidance.elapsed = love.timer.getTime()-token.start
     guidance.status = '等待就绪'
@@ -195,22 +190,30 @@ end
 
 local function check()
     local ready = not not scene.ready(point.phase)
-    if action and action.kind == 'reorder' then
+    local moves = action and action.moves
+    if moves then
         local reason = scene.validate(point)
         if reason then clear(reason); return end
-        if scene.reorder.refresh(action,ready) then
+        local there = scene.reorder.refresh(moves,ready)
+        -- The player made another table of it. That one gets advice of its own.
+        if moves.lost then retire(); return end
+        if not there then
+            action.ready = moves.ready
+            guidance.status = action.ready and moves.label or '等待就绪'
+            return action
+        end
+        if action == moves then
             point.submitted = true
             clear('已到位')
             return
         end
-        guidance.status = action.ready and action.label or '等待就绪'
-        return action
     end
     if (point.select or point.cash) and (not action or scene.round.owns(action.kind)) then
         local reason = scene.validate(point)
         if reason then clear(reason); return end
         if action then
-            scene.round.refresh(point,action,ready)
+            reason = scene.round.refresh(point,action,ready)
+            if reason then clear(reason); return end
             guidance.status = action.ready and action.label or '等待就绪'
             if action.ready or point.started then return action end
         else guidance.status = ready and request.waiting or '等待就绪' end
@@ -279,7 +282,7 @@ function guidance.update()
     if point and (not current() or (point.started and request and not action and not point.answered)) then retire() end
     if point then
         if point.answered then
-            if point.pack and not guidance.manual then skipHint() end
+            if point.pack then skipHint() end
         elseif request then check() end
         -- Advice follows its cards to other places, but each move is a
         -- command of its own and needs its page.

@@ -77,6 +77,8 @@ local function keep(k,p,how)
     assert(m.n==p.n and m.visible==p.text and not m.base)
     entry.sent=m.counts
     out:write(page.encode(entry),'\n'); out:flush()
+    local was=trail[k]
+    assert(not was or was.counts==p.counts and plain(was.text)==plain(p.text),'another page or other counts than before at step '..k)
     if how=='played' then trail[k]={text=p.text,counts=p.counts} end
     note('step',k,how,p.n,p.command,p.reason)
 end
@@ -87,6 +89,7 @@ local function found(k,p,how)
         if trail[j].text==p.text or how~='kill' and plain(trail[j].text)==plain(p.text) then
             assert(trail[j].counts==p.counts,'other counts at step '..j)
             assert(j==1 or not p.reason,'started empty at step '..j..': '..tostring(p.reason))
+            assert(j==k or not evening[k].saved,'the game saved earlier than step '..k)
             keep(j,p,how); note('goes on',k,j); kit.advised()
             return j
         end
@@ -122,8 +125,7 @@ end
 function cases.Whole() begin(); walk(1) end
 
 -- Back to the menu and on with the saved run, in the same client.
-function cases.Menu()
-    begin()
+local function menu()
     local game=G.GAME.jimbopilot
     walk(1,function(k)
         toMenu()
@@ -131,6 +133,11 @@ function cases.Menu()
         assert(G.GAME.jimbopilot==game,'another name for the same run')
         return found(k,p,'menu')
     end)
+    return game
+end
+function cases.Menu()
+    begin()
+    local game=menu()
     toMenu(); kit.run(8); told(); assert(G.GAME.jimbopilot~=game and record.page.reason=='start' and sent[#sent].game==G.GAME.jimbopilot)
 end
 
@@ -168,8 +175,7 @@ function cases.Kill()
     begin()
     walk(1,function(k) local p=record.page; kit.kill(); return killed(k,p,'kill') end)
 end
-function cases.Cut()
-    begin()
+local function cut()
     for k=2,#evening do
         local s,p=evening[k],record.page
         local command=type(s[1])=='function' and s[1]() or s[1]
@@ -190,6 +196,84 @@ function cases.Cut()
             keep(k,p,'cut'); kit.advised()
         else play(k) end
     end
+end
+function cases.Cut() begin(); cut() end
+
+-- Another evening: another Boss, sales in the middle of a round, a card used as it is bought, and a voucher. It is broken
+-- off by way of the menu first. Then the same evening comes once more, and the package is ended after each of them.
+-- The game saves with another Boss, but not with the rest: `saved` are the first times it does so after them.
+function cases.Trade()
+    evening={
+        {},
+        {'reroll_boss',hands.rerollBoss,at='boss',saved=true},
+        {'select',hands.selectBlind},
+        {'sell_joker 0',function() hands.sell(G.jokers.cards[1]) end,at='joker sold'},
+        {'sell_consumable 0',function() hands.sell(G.consumeables.cards[1]) end,at='item sold'},
+        {'play 1',function() hands.play(1); weak() end,at='cash',saved=true},
+        {'cash_out',function() kit.shelf('c_hermit','j_zany'); hands.cash() end},
+        {function() return ('buy_use %d 0'):format((select(2,hands.find(G.shop_jokers,'c_hermit')))) end,
+            function() hands.buyUse((hands.find(G.shop_jokers,'c_hermit'))) end,at='used'},
+        {'redeem 0',function() hands.spend(G.shop_vouchers.cards[1]) end,at='redeemed'},
+        {'reroll',hands.reroll,at='reroll',saved=true},
+        {'end_shop',hands.leave},
+    }
+    local function open()
+        -- The button for another Boss is made together with the blinds.
+        local make=create_UIBox_blind_select
+        function create_UIBox_blind_select(...)
+            create_UIBox_blind_select=make
+            G.GAME.used_vouchers.v_directors_cut=true
+            return make(...)
+        end
+        hands.begin(function(g) g.dollars=90; hands.add('j_joker','j_jolly','c_sun','c_pluto') end)
+        keep(1,record.page,'played')
+    end
+    open(); menu()
+    toMenu(); open(); cut()
+end
+
+-- One grant moves cards and then plays. The package ends after the first move: nothing more is done, and the counts go
+-- on from the table as it lies. The package counts for real, only its advice is replaced.
+function cases.Between()
+    hands.begin(function() hands.add('j_joker','j_jolly') end)
+    hands.did('select',hands.selectBlind); hands.did('play 1',hands.play,1)
+    local steps
+    local decode=JSON.decode
+    function JSON.decode(text)
+        local m=decode(text)
+        if steps and type(m)=='table' and m.event=='immediate' then m.action={steps=steps(kit.newest()),reread=true,sale_prefix=false} end
+        return m
+    end
+    local function offer()
+        steps=function(a) return {{op='move',zone='jokers',ref=kit.ref(a,'jokers',2),anchor=kit.ref(a,'jokers',1),side='before'},
+            {op='move',zone='hand',ref=kit.ref(a,'hand',1),anchor=kit.ref(a,'hand',4),side='after'},
+            {op='play',cards={kit.ref(a,'hand',1),kit.ref(a,'hand',2)}}} end
+        local n=kit.count.page
+        input('key','F4'); kit.onward(n)
+        wait('moves',function() local plan=guide.plan(); return plan and plan.final and plan.ready end)
+        steps=nil
+        return record.page
+    end
+    local p=offer()
+    local spent,made=kit.facts(),record.made.step
+    input('key','F9'); wait('moved',function() return record.made.step==made+1 end); kit.hold(true)
+    p=told(p); assert(p.command=='move_joker 1 0' and not p.reason)
+    wait('second move held',kit.held)
+    assert(step.status=='单步执行')
+    local counts,held=p.counts,kit.held()
+    kit.kill(); wait('ended',function() return service.state~='ready' end,20)
+    assert(step.status~='单步执行' and not guide.plan(),'the grant is still there')
+    kit.hold(false); held.due=0; step.wake(held)
+    p=told(p)
+    note('went on',p.reason,p.command,sent[#sent].counts==counts,p.counts==counts)
+    assert(not p.reason and not p.command and sent[#sent].counts==counts and p.counts==counts)
+    kit.advised(); frames(20)
+    assert(kit.facts()==spent and record.made.step==made+1,'the old grant acted')
+    -- The whole of it, counted from there on.
+    p=offer(); input('key','F9')
+    wait('played',function() return record.page and record.page.command=='play 9' and record.page.counts end,60)
+    assert(not record.page.reason and record.made.step==made+4 and #decode(record.page.counts).played==3)
+    kit.advised(); hands.did('discard 3',hands.discard,1,2)
 end
 
 -- Saved runs that lack something or hold nonsense. They go on all the same, from empty counts.
@@ -222,7 +306,7 @@ function cases.Broken()
         assert(m.game==G.GAME.jimbopilot and m.visible==now.text,'another table')
         if expect.reason then assert(m.counts=='null' and not m.command)
         else assert(p.counts==now.counts) end
-        kit.advised(); assert(guide.plan() or guide.manual,'no advice after '..label)
+        kit.advised(); assert(guide.plan(),'no advice after '..label)
         if expect.after then expect.after()
         else hands.did('play 2',hands.play,2) end
         toMenu()
@@ -405,7 +489,7 @@ function cases.Follow()
     local a
     local function cards(...) local t={}; for i,slot in ipairs({...}) do t[i]=kit.ref(a,'hand',slot) end; return t end
     local function status() return guide.status..' '..tostring(step.status) end
-    kit.driven(function() hands.add('j_joker','j_jolly','j_zany') end)
+    kit.driven(function(g,r) r.discards,g.current_round.discards_left=20,20; hands.add('j_joker','j_jolly','j_zany') end)
     a=kit.asked(); kit.advice(a,{{op='select'}}); kit.advised()
     local n=kit.count.page; kit.byHand(); kit.onward(n)
     local heard
@@ -446,19 +530,23 @@ function cases.Follow()
         local p=kit.newest(); assert(p.command and p.command:match('^move_hand') and guide.plan())
         refuse('moved by hand',p,event)
         kit.advice(a,{{op='discard',cards=cards(1)}}); assert(kit.advised().kind=='discard')
-        -- One grant for two moves. The page of the first is refused before the second is made.
-        n=kit.count.page; input('key','F4'); kit.onward(n); a=kit.asked(n)
-        kit.advice(a,{{op='move',zone='jokers',ref=kit.ref(a,'jokers',3),anchor=kit.ref(a,'jokers',1),side='before'},
-            {op='move',zone='jokers',ref=kit.ref(a,'jokers',2),anchor=kit.ref(a,'jokers',1),side='before'}})
-        assert(kit.advised().kind=='reorder'); n=kit.count.page
-        local made=record.made.step
-        input('key','F9'); wait('moved',function() return record.made.step==made+1 end); kit.hold(true); kit.onward(n)
-        wait('second move held',kit.held)
-        refuse('moved by a step',kit.newest(),event,true)
-        assert(record.made.step==made+1)
-        -- Advice comes back and can be carried out.
-        kit.advice(a,{{op='discard',cards=cards(1)}}); assert(kit.advised().kind=='discard')
-        n=kit.count.page; kit.byKey(); kit.onward(n); assert(kit.newest().command=='discard 1')
+        -- One grant for two moves, alone or before something else. The page of the first is refused before the second is made.
+        for _,last in ipairs({false,true}) do
+            n=kit.count.page; input('key','F4'); kit.onward(n); a=kit.asked(n)
+            kit.advice(a,{{op='move',zone='jokers',ref=kit.ref(a,'jokers',3),anchor=kit.ref(a,'jokers',1),side='before'},
+                {op='move',zone='jokers',ref=kit.ref(a,'jokers',2),anchor=kit.ref(a,'jokers',1),side='before'},
+                last and {op='discard',cards=cards(1,2)} or nil})
+            assert(kit.advised().kind==(last and 'discard' or 'reorder') and guide.plan().moves); n=kit.count.page
+            local made=record.made.step
+            input('key','F9'); wait('moved',function() return record.made.step==made+1 end); kit.hold(true); kit.onward(n)
+            wait('second move held',kit.held)
+            refuse('moved by a step'..(last and ' before a discard' or ''),kit.newest(),event,true)
+            assert(record.made.step==made+1)
+            -- Advice comes back and can be carried out.
+            kit.advice(a,{{op='discard',cards=cards(1)}}); assert(kit.advised().kind=='discard')
+            n=kit.count.page; kit.byKey(); kit.onward(n); assert(kit.newest().command=='discard 1')
+            if not last then a=kit.asked(n); kit.advice(a,{{op='play',cards=cards(1)}}); kit.advised() end
+        end
     end
     -- A page without earlier counts that is refused has no advice, and is not told again.
     a=kit.asked(n); n=kit.count.page; input('key','F4'); kit.onward(n)

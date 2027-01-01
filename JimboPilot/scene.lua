@@ -42,9 +42,9 @@ local function cardView(card, shop, held)
 end
 
 scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed,record)
-scene.round = assert(SMODS.load_file('round.lua'))(record)
 scene.consume = assert(SMODS.load_file('consume.lua'))(revealed,record)
 scene.shop = assert(SMODS.load_file('shop.lua'))(cardView,record)
+scene.round = assert(SMODS.load_file('round.lua'))(scene.shop,record)
 scene.pack = assert(SMODS.load_file('pack.lua'))(cardView,revealed,scene.shop,record)
 local observed
 
@@ -66,7 +66,7 @@ end
 local highlight = Card.highlight
 function Card:highlight(value)
     if observed and (observed.faces and observed.faces[self] or observed.uses and observed.uses[self]
-        or observed.useItem and self.area==G.hand or (observed.shop or observed.pack) and observed.members[self] ~= nil)
+        or observed.useItem and self.area==G.hand or (observed.shop or observed.pack or observed.sale) and observed.members[self] ~= nil)
         and (not not self.highlighted) ~= (not not value) then
         observed.started = true
     end
@@ -129,7 +129,7 @@ local function pressed(point)
     local down = c.is_cursor_down and c.cursor_down.target
     if not down or not down.config then return false end
     local node = down.config.button_UIE or down
-    if node==point.select or node==point.skip or node==point.cash then return true end
+    if node==point.select or node==point.skip or node==point.cash or node==point.reroll_boss then return true end
     local button = node.config.button
     if point.shop and node.UIBox==point.shop then
         return button==scene.shop.kinds.reroll.button or button==scene.shop.kinds.leave.button
@@ -202,6 +202,10 @@ function scene.current(point,action)
     if (point.select or point.cash) and not scene.round.current(point) then return false end
     if point.shop and not scene.shop.current(point) then return false end
     if (point.shop or point.pack) and not scene.pack.current(point) then return false end
+    local sale = action and action.kind=='sell' and action
+    if sale and sale.price and sale.price~=sale.card.sell_cost then return false end
+    local rows = point.moves and point.moves.rows
+    if rows and not scene.reorder.facts(point) then return false end
     for name,list in pairs(point.areas) do
         local area = G[name]
         if area ~= list.area or not area.cards or #area.cards ~= #list then return false end
@@ -213,12 +217,11 @@ function scene.current(point,action)
         if name == 'hand' and point.faces then
             if not scene.hand.current(point,area) then return false end
         end
-        if point.reorder and point.reorder.name == name then
-            if not scene.reorder.current(point,area) then return false end
+        if rows and rows[name] then
+            if not scene.reorder.current(point,area,rows[name]) then return false end
         elseif name == 'consumeables' and point.useItem then
             if not scene.consume.inventory(point,area,list) then return false end
-        elseif action and (action.shop and action.kind=='sell' and action.inventory==area
-            or point.pack and name=='hand' and (action.pack or action.kind=='use')) then
+        elseif sale and sale.inventory==area or action and point.pack and name=='hand' and (action.pack or action.kind=='use') then
             for i,card in ipairs(list) do
                 if card.area~=area or point.members[card]~=revealed(card) then return false end
                 if area.cards[i]~=card then
@@ -226,7 +229,7 @@ function scene.current(point,action)
                     point.started=true
                 end
             end
-        elseif name ~= 'hand' or not point.faces or point.reorder then
+        elseif name ~= 'hand' or not point.faces or action and action == point.moves then
             for i,card in ipairs(list) do
                 if area.cards[i] ~= card or card.area ~= area or point.members[card] ~= revealed(card) then return false end
             end
@@ -235,9 +238,8 @@ function scene.current(point,action)
     return scene.consume.current(point)
 end
 
--- While cards are played from the hand, scene.current follows them to any
--- place. An answer in words names places, so it ends with the order it names,
--- and with the way that order is kept.
+-- Without advice to follow its cards, another order of the hand is another
+-- table, and so is another way to keep that order.
 function scene.moved(point)
     if point.sort ~= G.hand.config.sort then return true end
     for i,card in ipairs(point.areas.hand or {}) do if G.hand.cards[i] ~= card then return true end end

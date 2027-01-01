@@ -62,12 +62,8 @@ function consume.bind(point,suggestion)
     local item = point.uses and type(slot)=='number' and point.areas.consumeables[slot]
     local info = item and point.uses[item]
     if not info or not info.rule or suggestion.area~=nil and suggestion.area~=info.rule.area then return end
-    local targets,wanted = effect.bind(point,item,info.rule,suggestion.cards)
+    local targets,wanted,right = effect.bind(point,item,info.rule,suggestion.cards)
     if not targets then return end
-    local right
-    if info.rule.copyRight then
-        right = targets[suggestion.cards[1]>suggestion.cards[2] and 1 or 2]
-    end
     local name = localize{type='name_text',key=info.key,set=item.ability.set}
     return {kind='use',item=item,label='耗用'..name,targets=targets,wanted=wanted,marks={},
         warning=effect.warning(info.rule,#targets),right=right,executor=executor}

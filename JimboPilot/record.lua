@@ -188,13 +188,17 @@ observe('buy_from_shop',function(node)
     if area ~= G.shop_jokers then return end
     local use = node.config.id == 'buy_and_use'
     local to, count, after = record.destination(card), scores.cards_purchased.amt+1, game.dollars-card.cost
+    local key = card.config.center.key
+    local used = use and usage(key)+1
     return {command=use and 'buy_use '..place(area.cards,card)-1 ..' 0' or 'buy '..place(area.cards,card)-1,
         taken=function() return card.area ~= area end,
         begun=function(result) return result ~= false end,
         prove=function()
-            return not use and function()
-                return card.area == to and record.contains(to,card) and scores.cards_purchased.amt == count
-                    and game.dollars == after
+            return function()
+                if scores.cards_purchased.amt ~= count then return false end
+                -- The effect can change the balance again, so the use itself has to show that it is over.
+                if use then return usage(key) == used and card.area ~= area and not G.CONTROLLER.locks.use and G.STATE == G.STATES.SHOP end
+                return card.area == to and record.contains(to,card) and game.dollars == after
             end
         end}
 end)
@@ -235,8 +239,16 @@ observe('toggle_shop',function()
 end)
 
 observe('reroll_boss',function()
+    local game, shown = G.GAME, G.blind_select_opts.boss
+    local after = game.dollars-10
     return {command='reroll_boss',
-        taken=function() return G.CONTROLLER.locks.boss_reroll and G.GAME.round_resets.boss_rerolled end}
+        taken=function() return G.CONTROLLER.locks.boss_reroll and game.round_resets.boss_rerolled end,
+        prove=function()
+            return function()
+                local boss = G.blind_select_opts and G.blind_select_opts.boss
+                return game.dollars == after and boss and boss ~= shown and not boss.REMOVED and not G.CONTROLLER.locks.boss_reroll
+            end
+        end}
 end)
 
 -- After a pick the pack waits for the next one, or the table it was opened at comes back.
@@ -281,7 +293,15 @@ function uses.shop_booster(card, area)
         end}
 end
 function uses.shop_vouchers(card, area)
-    return {command='redeem '..place(area.cards,card)-1}
+    local game, key = G.GAME, card.config.center.key
+    local bought = game.round_scores.cards_purchased
+    local count, after = bought.amt+1, game.dollars-card.cost
+    return {command='redeem '..place(area.cards,card)-1,
+        prove=function()
+            return game.used_vouchers[key] and bought.amt == count and function()
+                return game.dollars == after and bought.amt == count and card.area ~= area
+            end
+        end}
 end
 function uses.consumeables(card, area)
     local key, chosen, shown = card.config.center.key, effect(card)
