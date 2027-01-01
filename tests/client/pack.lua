@@ -307,7 +307,7 @@ local function perform(order,card)
     if suite=='Race' then races(req,order,plan)
     elseif suite=='Manual' then
         local unit=love.graphics.getWidth()/1280
-        input('F1'); input(1141*unit,513*unit); input('F3')
+        input('F1'); input(1122*unit,513*unit); input('F3')
         assert(not guide.visible and guide.plan()==plan)
         shot(label..'-unmarked')
         if card then click(card) end

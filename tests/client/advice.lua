@@ -256,13 +256,14 @@ local function byWords()
 end
 
 -- A tab of the full panel, which stands where it does before the player moves it.
-local function tab(x)
+local function inPanel(x,y)
     local w,h=love.graphics.getDimensions()
     local u=math.min(w/1280,h/720)
-    input('click',w-222*u+x*u,math.min(h-338*u,h/2-148*u)+302*u)
+    input('click',w-222*u+x*u,math.min(h-338*u,h/2-148*u)+y*u)
 end
+local function tab(x) inPanel(x,302) end
 local function detailed(label)
-    input('key','F1'); tab(83); frames(3); shot(label); input('key','F1')
+    input('key','F1'); tab(64); frames(3); shot(label); input('key','F1')
 end
 
 -- The scripted package says only what stands here.
@@ -825,9 +826,10 @@ function cases.Walk()
     note('covered',covered(),count.page,count.ask)
 end
 
--- Route H plays by itself and looks at what the record makes of it. Route R breaks that off and goes on.
+-- Route H plays by itself and looks at what the record makes of it. Route R breaks that off and goes on. Route G ends
+-- runs in every way and looks at the results.
 local route=os.getenv('PROBE_ROUTE')
-if route=='H' or route=='R' then
+if route=='H' or route=='R' or route=='G' then
     local kit={note=note,save=save,wait=wait,frames=frames,shot=shot,
         input=input,send=function(event) clicks=clicks+1; send(clicks,event) end,center=center,still=still,press=press,toggle=toggle,
         button=button,anywhere=anywhere,drag=drag,byHand=byHand,byKey=byKey,byWords=byWords,answered=answered,
@@ -835,11 +837,14 @@ if route=='H' or route=='R' then
         driven=driven,asked=asked,advice=advice,line=line,pageSent=pageSent,askSent=askSent,say=say,ref=ref,
         count=count,limit=limit,began=began,last=function() return last end,newest=newest,
         quick=function(on) quick=on end,hold=function(on) holding=on; if on then held=nil end end,
-        held=function() return held end,accept=accept,facts=facts,
+        held=function() return held end,accept=accept,facts=facts,resize=resize,local_=inPanel,
+        -- Asks for the end of the client without waiting for it.
+        ending=function() clicks=clicks+1; save('click'..clicks,JSON.encode{watch='kill'}) end,
         -- Ends the package's process from outside.
         kill=function() clicks=clicks+1; send(clicks,{watch='package'}) end}
     local hands=assert(loadfile(os.getenv('HOME')..'/probe/record.lua'))(cases,kit)
     if route=='R' then assert(loadfile(os.getenv('HOME')..'/probe/saved.lua'))(cases,kit,hands) end
+    if route=='G' then assert(loadfile(os.getenv('HOME')..'/probe/results.lua'))(cases,kit,hands) end
 end
 
 local co=coroutine.create(function()

@@ -33,12 +33,12 @@ class Lua:
         for f in (lib.luaL_openlibs, lib.lua_close):
             f.argtypes = [C.c_void_p]
 
-    def run(self, *args):
-        """offline.lua with these strings. Its working folder is the game data folder."""
+    def run(self, *args, script=HERE / 'offline.lua'):
+        """A script with these strings. The working folder of offline.lua is the game data folder."""
         s = self.lib.luaL_newstate()
         self.lib.luaL_openlibs(s)
-        code = (HERE / 'offline.lua').read_bytes()
-        failed = self.lib.luaL_loadbuffer(s, code, len(code), b'@offline.lua')
+        code = script.read_bytes()
+        failed = self.lib.luaL_loadbuffer(s, code, len(code), b'@' + script.name.encode())
         if not failed:
             for x in args:
                 self.lib.lua_pushstring(s, str(x).encode())
