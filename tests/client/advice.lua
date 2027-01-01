@@ -760,8 +760,13 @@ function cases.Move()
     a=asked(n); local c,b=G.jokers.cards[3],G.jokers.cards[2]
     advice(a,{{op='move',zone='jokers',ref=ref(a,'jokers',3),anchor=ref(a,'jokers',1),side='before'},
         {op='move',zone='jokers',ref=ref(a,'jokers',2),anchor=ref(a,'jokers',1),side='before'}})
-    assert(advised().kind=='reorder'); n=count.page; input('key','F9'); onward(n)
-    assert(G.jokers.cards[1]==c and G.jokers.cards[2]==b)
+    -- One grant for both moves. Each has its own page, and only the last one is asked about.
+    assert(advised().kind=='reorder'); n=count.page; local asks=count.ask; input('key','F9'); onward(n)
+    assert(newest().command=='move_joker 2 0' and count.ask==asks)
+    a=asked(n+1)
+    assert(a.page==n+2 and count.page==n+2 and count.ask==asks+1 and JimboPilot.record.made.step==2)
+    -- Two neighbours changed places, which is always taken down as the left one going right.
+    assert(sent[#sent-1].command=='move_joker 1 2' and G.jokers.cards[1]==c and G.jokers.cards[2]==b)
 end
 
 -- One grant and one turn by hand with the real build, on either platform.
