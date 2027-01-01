@@ -11,6 +11,8 @@ local dice = love.math.newRandomGenerator(os.time(), math.floor(now()*1e6)%2^32)
 -- The plan of this profile: its `id`, the name of the `run` it stands in, `goal` runs or 0 for no end, the `seconds`
 -- played, and whether this run is the `last` one all the same.
 local plan, profile
+-- Whether it is being played, and the results by which one that waits was last looked at.
+local held, looked
 -- When something is to be written again, and a file of a plan that is over but could not be removed.
 local due, waste
 
@@ -42,14 +44,22 @@ end
 
 -- The plan that waits or is being played. Its file is read when the profile is first seen.
 function series.plan()
-    if profile == G.SETTINGS.profile then return plan end
-    profile, plan, series.failed, series.damaged = G.SETTINGS.profile, nil, nil, nil
-    local text = love.filesystem.read(path(profile))
-    if not text then return end
-    for line in text:gmatch('[^\n]+') do plan = parse(line) or plan end
-    series.damaged = not plan
-    -- The client ended before it could put the plan away.
-    if plan and series.complete() then series.drop() end
+    if profile ~= G.SETTINGS.profile then
+        profile, plan, held, looked, series.failed, series.damaged = G.SETTINGS.profile, nil, nil, nil, nil, nil
+        local text = love.filesystem.read(path(profile))
+        if text then
+            for line in text:gmatch('[^\n]+') do plan = parse(line) or plan end
+            series.damaged = not plan
+        end
+    end
+    -- The client ended before it could put the plan away, or the player finished its last run without an answer.
+    if plan and not held then
+        local rows = results.entries()
+        if rows ~= looked then
+            looked = rows
+            if series.complete() then series.drop() end
+        end
+    end
     return plan
 end
 
@@ -85,7 +95,7 @@ end
 
 -- The run at hand is the one the plan stands in from now on.
 function series.join()
-    plan.run = G.GAME.jimbopilot
+    held, plan.run = true, G.GAME.jimbopilot
     results.join(plan.id)
     write()
 end
@@ -98,9 +108,11 @@ function series.begin()
     series.join()
 end
 function series.drop()
-    plan, series.failed = nil, nil
+    plan, held, series.failed = nil, nil, nil
     remove()
 end
+-- It waits for the player from now on.
+function series.leave() held, looked = nil, nil end
 -- Ends the plan with the run at hand, or no longer.
 function series.finish()
     plan.last = not plan.last

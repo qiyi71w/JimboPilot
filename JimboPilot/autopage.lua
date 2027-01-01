@@ -50,8 +50,9 @@ function views.plan()
         button('stop','停止',63,156,44)
         button('finish','打完本局停止',110,156,92,plan.last and colors.mint)
     elseif plan then
-        button('go on','继续运行',10,156,94,colors.blue)
-        button('give up','放弃',108,156,94)
+        button('go on','继续运行',10,156,66,colors.blue)
+        button('page auto','返回',80,156,52)
+        button('give up','放弃',136,156,66)
     else
         button('series','开始持续',10,156,66,colors.blue)
         button('page auto','返回',80,156,52)
@@ -109,12 +110,12 @@ function autopage.draw(write, make, turner, palette)
     local kind = auto.kind()
     -- What is played or waits for an answer comes first.
     if kind == 'auto' then view = 'auto'
-    elseif (kind or auto.asking()) and view ~= 'pace' and view ~= 'missing' then view = 'plan' end
+    elseif kind and view ~= 'pace' and view ~= 'missing' then view = 'plan' end
     views[view]()
 end
 
--- What the panel told of a broken plan has been seen by then.
-function autopage.open() view, series.damaged = 'auto', nil end
+-- A plan that waits for an answer comes first. What the panel told of a broken one has been seen by then.
+function autopage.open() view, series.damaged = auto.asking() and 'plan' or 'auto', nil end
 
 function autopage.press(id)
     if type(id) ~= 'string' then return false end

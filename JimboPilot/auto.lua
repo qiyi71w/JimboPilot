@@ -59,7 +59,7 @@ local function close(keep)
     session = nil
     if mode ~= 'series' then return end
     series.revoke()
-    if not keep then series.drop() end
+    if keep then series.leave() else series.drop() end
 end
 
 -- Waits for the player, whatever the reason. What the game has already taken is still settled by step.lua.
@@ -107,12 +107,9 @@ local function begin(mode, plan)
     return true
 end
 
--- For this run, or with 'series' for a new plan.
+-- For this run, or with 'series' for a new plan. A plan that waits is left as it is, and is asked about again afterwards.
 function auto.start(mode)
-    if auto.asking() then
-        note = {why='上次的持续运行还没打完',what='先选“继续运行”或“放弃”',run=G.GAME,till=now()+BRIEF}
-        return false
-    end
+    if mode == 'series' and auto.asking() then return false end
     return begin(mode or 'auto')
 end
 
@@ -132,7 +129,8 @@ function auto.stop(why)
     close()
     step.cancel()
     if running then leave() end
-    note = why and {why=why,what=what,run=G.GAME,made=made(),page=page} or nil
+    -- The question about a plan that waits comes back after a few words.
+    note = why and {why=why,what=what,run=G.GAME,made=made(),page=page,till=auto.asking() and now()+BRIEF or nil} or nil
     return true
 end
 
