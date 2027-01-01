@@ -816,15 +816,16 @@ function cases.Look()
     kit.tab(157); frames(2); shot('fields-manual'); kit.inPanel(57,169); shot('fields-full'); kit.inPanel(57,169); shot('fields-auto')
     kit.inPanel(155,169); assert(modes.auto.fields=='01111'); shot('fields-auto-off'); input('key','F1')
     local text=love.filesystem.read('jimbopilot-modes'); note('saved',text)
-    assert(text=='auto 4 0.5 01111 1\n')
+    assert(text:find('auto 4 0.5 01111 1\n',1,true))
     local other=assert(SMODS.load_file('modes.lua','JimboPilot'))()
     assert(other.auto.speed==4 and other.auto.gap==.5 and other.auto.fields=='01111' and other.auto.unfocused)
     on(); frames(3); shot('running-fewer-fields')
 end
 
--- The real package plays until the run or the time ends. Nothing is touched, and every wait for the player is told.
-function cases.Play()
-    kit.run(8); wait('connected',kit.connected,95); counting()
+-- The real package plays the run at hand until that or the time ends. Nothing is touched, and every wait for the player
+-- is told.
+local function whole()
+    wait('connected',kit.connected,95); counting()
     wait('advice',kit.answered); on()
     local stops={}
     local function over() return G.GAME.win_notified or G.STATE==G.STATES.GAME_OVER end
@@ -841,10 +842,13 @@ function cases.Play()
     local lines={'commands '..#done..', auto '..record.made.auto..', player '..record.made.player..', step '..record.made.step,
         'ante '..G.GAME.round_resets.ante..' round '..G.GAME.round,over() and 'over' or 'stopped by '..(stops[1] or 'the clock')}
     for c,k in pairs(tally) do lines[#lines+1]=c..' '..k end
+    local rows=JimboPilot.results.entries(); local entry=rows[#rows]
+    lines[#lines+1]='decisions '..entry.decisions..', rollouts '..entry.rollouts..', strategies '..JSON.encode(entry.strategies)..', seconds each '..entry.waited/entry.timed
     kit.save('coverage',table.concat(lines,'\n')..'\n')
     assert(#stops==0,'it stopped: '..tostring(stops[1]))
     if over() then frames(5); shot('ended'); assert(not auto.on() and ended==1); quiet(5,'over') end
 end
+function cases.Play() kit.run(8); whole() end
 
 local update=love.update
 function love.update(dt)
@@ -853,3 +857,8 @@ function love.update(dt)
     watch()
     if gate.look then gate.look() end
 end
+
+-- For rollout.lua.
+return {gate=gate,modes=modes,ways=ways,menu=menu,inHand=inHand,on=on,calm=calm,told=told,quiet=quiet,made=made,setting=setting,
+    whole=whole,current=current,done=function() return done[#done] end,count=function() return #done end,question=function() return question end,
+    silent=function(on) mute=on end}

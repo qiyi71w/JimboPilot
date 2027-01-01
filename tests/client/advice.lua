@@ -776,8 +776,8 @@ function cases.Walk()
 end
 
 -- Route H plays by itself and looks at what the record makes of it. Route R breaks that off and goes on. Route E goes
--- through the actions that spend for good or take several steps. Route F lets full auto play. Route G ends runs in every
--- way and looks at the results.
+-- through the actions that spend for good or take several steps. Route F lets full auto play and has the package think
+-- for longer. Route G ends runs in every way and looks at the results.
 local route=os.getenv('PROBE_ROUTE')
 if route=='H' or route=='R' or route=='E' or route=='F' or route=='G' then
     local kit={note=note,save=save,wait=wait,frames=frames,shot=shot,
@@ -797,7 +797,7 @@ if route=='H' or route=='R' or route=='E' or route=='F' or route=='G' then
         kill=function() clicks=clicks+1; send(clicks,{watch='package'}) end}
     local function load(name,...) return assert(loadfile(os.getenv('HOME')..'/probe/'..name..'.lua'))(cases,kit,...) end
     if route=='E' then load('actions')
-    elseif route=='F' then load('auto')
+    elseif route=='F' then load('rollout',load('auto'))
     else
         local hands=load('record')
         if route=='R' then load('saved',hands) elseif route=='G' then load('results',hands) end

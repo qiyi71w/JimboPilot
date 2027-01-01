@@ -153,7 +153,7 @@ function cases.Steps()
     while not kit.over() do step(function(a) return {{op='play',cards={kit.ref(a,'hand',1)}}} end) end
     local one=told(expect('all by steps','0 1 0 0'))
     assert(tally.kind(one)=='auto' and not one.made.player and one.made.step==5 and one.decisions==5 and one.timed==5 and one.waited>0)
-    assert(one.rollouts==0 and one.strategies.fast==5 and tally.strategy(one)=='fast' and #one.packages==1)
+    assert(one.rollouts==0 and one.strategies.balanced==5 and tally.strategy(one)=='balanced' and #one.packages==1)
     for name,value in pairs(JimboPilot.service.identity) do assert(one.packages[1][name]==value) end
     kit.run(8); frames(20); shot('compact')
 end
@@ -192,7 +192,7 @@ function cases.Actions()
         end
         local one=told(expect(commands[#commands],'0 0 0 1'))
         assert(one.made.step==made and not one.made.player and one.decisions==decisions and one.timed==decisions,'counted otherwise')
-        assert(one.strategies.fast==(decisions>0 and decisions or nil) and one.rollouts==0 and tally.kind(one)=='auto' and #one.packages==1)
+        assert(one.strategies.balanced==(decisions>0 and decisions or nil) and one.rollouts==0 and tally.kind(one)=='auto' and #one.packages==1)
     end
     local function alone(op) return function() return {{op=op}} end end
     local function first(op,zone,i) return function(a) return {{op=op,zone=zone,ref=kit.ref(a,zone,i or 1),cards=op=='buy_use' and {} or nil}} end end

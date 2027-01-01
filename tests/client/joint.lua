@@ -41,7 +41,7 @@ local function input(action,x,y,tx,ty)
         y=y or 0,toX=tx,toY=ty,hold=key and y or .1})
 end
 local buttons={expand={1232,234},start={1163,381},stop={1163,413},guide={1100,381},analyze={1220,381},
-    hide={1100,413},close={1220,413},show={1215,356},[1]={1093,445},[4]={1150,445}}
+    hide={1100,413},close={1220,413},show={1215,356},[1]={1083,445},[4]={1117,445}}
 local scale
 local function panel(id)
     local p=buttons[id]

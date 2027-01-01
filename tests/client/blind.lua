@@ -229,7 +229,7 @@ local function closeDuringDraw()
     input('discard',center(G.buttons:get_UIE_by_ID('discard_button')))
     wait('drawing',function() return G.STATE==G.STATES.DRAW_TO_HAND end)
     local before=releases
-    input('queue 4x',1150,445,nil,'quick')
+    input('queue 4x',1117,445,nil,'quick')
     wait('4x registered',function() return speed.pending==4 end)
     assert(speed.current()==2 and not speed.ready())
     love.graphics.captureScreenshot('pending.png')
@@ -430,7 +430,7 @@ local function run()
     if mode=='G' then req=failures(req,select) end
     assert(reply(req,'select','Small'))
     if mode=='C' then
-        input('4x speed',1150,445)
+        input('4x speed',1117,445)
         assert(speed.override==4 and pilot.target()==select)
         input('disable',1213,413); frames(12)
         assert(not pilot.enabled and not pilot.target() and not reply(req,'skip','Small',2))

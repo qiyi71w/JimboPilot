@@ -45,7 +45,7 @@ def gesture(event, number):
     if action == 'key':
         return hold(event['choice'], event['hold'])
     # The speed routes use a 640×360 window.
-    x, y = (event['x'], event['y']) if 'x' in event else ({'1': 547, '4': 575, 'native': 610}[str(event['choice'])], 222)
+    x, y = (event['x'], event['y']) if 'x' in event else ({'1': 541, '4': 558, 'native': 582}[str(event['choice'])], 222)
     if action == 'hover':
         return [('move', x, y), ('sleep', .55)]
     if action in ('menu', 'blur'):
