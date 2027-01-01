@@ -1,6 +1,6 @@
-local speed, guidance, environment, service = ...
+local speed, guidance, environment, service, scoreboard = ...
 local g = love.graphics
-local panel = assert(SMODS.load_file('panel.lua'))(speed,guidance,environment,service)
+local panel = assert(SMODS.load_file('panel.lua'))(speed,guidance,environment,service,scoreboard)
 local base, gold, mint, red = panel.base, panel.gold, panel.mint, panel.red
 local colors = {pick=gold, selected=mint, cancel=red}
 local held = {}
