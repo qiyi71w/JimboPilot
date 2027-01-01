@@ -1,27 +1,29 @@
 local speed,guide,environment,service,modes,scoreboard = ...
-local step,auto = JimboPilot.step,JimboPilot.auto
+local step,auto,series = JimboPilot.step,JimboPilot.auto,JimboPilot.series
 local layout = assert(SMODS.load_file('layout.lua'))()
-local autopage = assert(SMODS.load_file('autopage.lua'))(modes)
+local autopage = assert(SMODS.load_file('autopage.lua'))(modes,scoreboard)
 local g,utf8 = love.graphics,require('utf8')
 local base,rim,slate = {0.065,0.09,0.10},{0.39,0.48,0.49},{0.18,0.25,0.28}
 local well,key,hot = {0.10,0.14,0.16},{0.25,0.35,0.38},{0.10,0.38,0.50}
 local paper,gold,mint = {1,1,0.97},{1,0.81,0.28},{0.37,1,0.77}
 local red,grey,blue = {1,0.48,0.44},{0.77,0.86,0.86},{0.025,0.38,0.65}
-local panel = {base=base,gold=gold,mint=mint,red=red,unit=layout.unit,cancelDrag=layout.finish}
+local panel = {base=base,gold=gold,mint=mint,red=red,grey=grey,blue=blue,unit=layout.unit,cancelDrag=layout.finish}
 local full,hidden,page,fieldView = false,false,'controls',1
 -- The pages of the full panel, from the left.
 local tabs = {{'controls','控制'},{'auto','自动'},{'details','详情'},{'results','战绩'},{'fields','字段'}}
 -- By their place in the saved settings.
 local fields = {'进度','计时','耗时','战绩','速度'}
--- The compact panel has a choice of its own for full auto.
-local views = {'手动精简','完整字段','自动精简'}
+-- The compact panel has a choice of its own for each way of full auto.
+local views = {'手动精简','完整字段','自动精简','持续精简'}
+-- Where those stand that are not with the layout.
+local owners = {[3]='auto',[4]='series'}
 local starts=setmetatable({},{__mode='k'})
 local areas,used,hover,down = {},0
 local detailPage = 1
 local displayed,left,top,scale
 
 local function height() return full and 328 or 204 end
-local function shown(view,index) return (view==3 and modes.auto.fields or layout.fields[view]):sub(index,index)=='1' end
+local function shown(view,index) return (owners[view] and modes[owners[view]].fields or layout.fields[view]):sub(index,index)=='1' end
 local function position()
     if not guide.enabled or hidden then
         local w,h=g.getDimensions()
@@ -42,7 +44,7 @@ end
 function panel.hit(x,y)
     -- Several inputs can precede the next draw. Coordinates belong to the
     -- controls the player saw, even after moving or collapsing the panel.
-    if not scale or not speed.visible() then return end
+    if not scale or not (speed.visible() or auto.between()) then return end
     x,y=(x-left)/scale,(y-top)/scale
     for i=used,1,-1 do
         local a=areas[i]
@@ -82,12 +84,13 @@ function panel.press(id,x,y,held)
     elseif id=='hold' then if auto.running() then auto.pause() else auto.resume() end
     elseif id=='prev' then detailPage=detailPage-1
     elseif id=='next' then detailPage=detailPage+1
-    elseif id=='view' then fieldView=fieldView%3+1
+    elseif id=='view' then fieldView=fieldView%#views+1
     elseif type(id)=='number' then
-        if fieldView==3 then modes.set('auto','fields',layout.flip(modes.auto.fields,id)) else layout.toggle(fieldView,id) end
+        local owner=owners[fieldView]
+        if owner then modes.set(owner,'fields',layout.flip(modes[owner].fields,id)) else layout.toggle(fieldView,id) end
     elseif id=='1' or id=='4' or id=='native' then auto.pace(tonumber(id) or id)
     elseif not scoreboard.press(id) and not autopage.press(id) then
-        for _,tab in ipairs(tabs) do if id==tab[1] then page,detailPage=id,1; scoreboard.open() end end
+        for _,tab in ipairs(tabs) do if id==tab[1] then page,detailPage=id,1; scoreboard.open(); autopage.open() end end
     end
 end
 
@@ -215,17 +218,24 @@ local function words(boxed)
     return what,nil,what~=nil
 end
 
+-- Hours and minutes for a long time.
+local function clock(seconds)
+    seconds=math.floor(seconds)
+    local minutes=math.floor(seconds/60)
+    if minutes<60 then return ('%02d:%02d'):format(minutes,seconds%60) end
+    return ('%d:%02d:%02d'):format(math.floor(minutes/60),minutes%60,seconds%60)
+end
+
 local function summary(plan,label)
-    local view=full and 2 or auto.on() and 3 or 1
+    -- Of continuous play all of its runs are told, not the one at hand.
+    local several=auto.kind()=='series'
+    local view=full and 2 or several and 4 or auto.on() and 3 or 1
     local game=G.GAME
     local active=step.status=='单步执行'
-    local mode=active and '单步' or auto.on() and '自动' or '手动'
+    local mode=active and '单步' or several and '持续' or auto.on() and '自动' or '手动'
     text(mode,13,52,36,16,mode=='手动' and grey or auto.waiting() and not active and gold or mint,true)
-    if shown(view,1) then text('底注 '..game.round_resets.ante..'  回合 '..game.round,52,52,85,16,grey) end
-    if shown(view,2) then
-        local seconds=math.floor(love.timer.getTime()-starts[game])
-        text(('%02d:%02d'):format(math.floor(seconds/60),seconds%60),142,52,58,17)
-    end
+    if shown(view,1) then text(several and series.progress() or '底注 '..game.round_resets.ante..'  回合 '..game.round,52,52,85,16,grey) end
+    if shown(view,2) then text(clock(several and series.plan().seconds or love.timer.getTime()-starts[game]),142,52,58,17) end
     decision(plan,label)
     local message,after=notice(),following(plan)
     local second
@@ -233,6 +243,7 @@ local function summary(plan,label)
         message,second=words(not plan and not label)
         if message then
         elseif guide.saveFailed or layout.failed or modes.failed then message='设置未保存'
+        elseif series.trouble() then message=series.trouble()
         elseif plan and not after then message=plan.terms end
     end
     -- What a grant is about to do comes before trouble with the results, and the results stand here while nothing else
@@ -242,11 +253,15 @@ local function summary(plan,label)
     if message then text(message,12,118,188,16,gold)
     elseif after then text(after,12,118,188,16,paper)
     elseif guide.hint then text(guide.hint,12,118,188,16,grey)
-    elseif shown(view,4) and not open then text(scoreboard.line(),12,118,188,16,grey) end
+    elseif shown(view,4) and not open then text(several and scoreboard.told('本次',series.sum()) or scoreboard.line(),12,118,188,16,grey) end
     if second then text(second,12,141,188,16,paper); return end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
     elseif guide.more()=='rollout' then text('推演中',12,141,90,16,gold)
+    elseif several then
+        -- How long one piece of advice took is of no use to someone who is away.
+        local rate=shown(view,3) and series.rate()
+        if shown(view,3) then text('每小时 '..(rate and ('%.1f 局'):format(rate) or '暂无'),12,141,90,16,grey) end
     elseif shown(view,3) and (plan or label) and guide.elapsed then
         text(('耗时 %.2f 秒'):format(guide.elapsed),12,141,90,16,grey)
     end
@@ -277,6 +292,7 @@ local function fieldSettings()
     button('view',views[fieldView],10,156,94,blue)
     for i,name in ipairs(fields) do
         local on=shown(fieldView,i)
+        if fieldView==4 and i==3 then name='每小时' end
         button(i,name..(on and ' 开' or ' 关'),10+(i%2)*98,156+math.floor(i/2)*32,94,on and mint)
     end
     text('点左上角切换要设置的视图',12,266,188,16,grey)
@@ -350,6 +366,9 @@ local function footer(y)
     if full then
         local w=(163-2*(#tabs-1))/#tabs
         for i,tab in ipairs(tabs) do button(tab[1],tab[2],10+(i-1)*(w+2),y,w,page==tab[1] and blue) end
+    elseif auto.asking() then
+        button('go on','继续运行',10,y,80,blue)
+        button('give up','放弃',93,y,80)
     elseif auto.on() then
         button('hide','隐藏面板',10,y,80,well)
         button('hold',auto.running() and '暂停' or '继续',93,y,80,blue,not auto.running() and not auto.resumable())
@@ -382,16 +401,22 @@ local function unsaved()
 end
 
 -- Where the panel itself does not stand: on the page that ends a run, in the menus, and in games it takes no part in.
-function panel.aside()
+function panel.aside(held)
     local why,what=auto.aside()
     local lost=scoreboard.unsaved()
     if not why and not lost then return end
+    hover,down=panel.hit(love.mouse.getPosition()),held
     local w,h=g.getDimensions()
     local u=layout.unit()
     g.push('all'); g.origin(); g.setShader()
-    g.translate(w-118*u,h/2-18*u); g.scale(u)
+    left,top,scale=w-118*u,h/2-18*u,u
+    g.translate(left,top); g.scale(u)
     used=0
     if why then strip(-8,why,what) end
+    if auto.between() then
+        button('hold',auto.running() and '暂停' or '继续',-86,-2,94,blue,not auto.running() and not auto.resumable())
+        button('mode','取消',12,-2,94)
+    end
     if lost then unsaved() end
     g.pop()
 end
@@ -433,7 +458,7 @@ function panel.draw(plan,held)
         local message,second,below=guide.enabled and notice(true)
         if guide.enabled and not message then
             message,second,below=words(guide.visible and not plan and not label)
-            message=message or auto.running() and (guide.more()=='rollout' and '推演中' or '自动运行')..'  F10 停止'
+            message=message or auto.running() and (guide.more()=='rollout' and '推演中' or auto.kind()=='series' and '持续运行' or '自动运行')..'  F10 停止'
                 or guide.reason and guide.hint or following(plan)
                 or plan and not plan.shop and plan.terms
         end
@@ -466,7 +491,7 @@ function panel.draw(plan,held)
     summary(plan,label)
     if full then
         if page=='controls' then controls()
-        elseif page=='auto' then autopage.draw(text,button,strategy,mint,blue,grey)
+        elseif page=='auto' then autopage.draw(text,button,strategy,panel)
         elseif page=='results' then scoreboard.draw(text,button,panel)
         elseif page=='fields' then fieldSettings()
         else details(plan) end

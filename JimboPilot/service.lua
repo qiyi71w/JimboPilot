@@ -144,6 +144,9 @@ local function receive(line)
     elseif listener then listener(m, line) end
 end
 
+-- Whether the package may be asked about this difficulty.
+function service.accepts(stake) return record.stakes[stake] ~= nil end
+
 -- `stake` is the difficulty of an ordinary run with the assistant on, else nil or false.
 function service.update(stake)
     local standing = stake and record.stakes[stake]

@@ -33,15 +33,21 @@ end
 
 function tally.deck(one) return one.deck end
 function tally.stake(one) return one.stake end
+-- The continuous run that it was part of.
+function tally.plan(one) return one.plan end
 
-local aspects = {'kind','deck','stake','package','strategy'}
+local aspects = {'kind','deck','stake','package','strategy','plan'}
 
--- The entries with all the values that `filter` names. Then `filter.range` takes those of this launch, or the last so
--- many.
+-- The entries with all the values that `filter` names. Then `filter.range` takes those of this launch, those of the newest
+-- continuous run, or the last so many.
 function tally.select(rows, filter)
-    local out = {}
+    local out, plan = {}, nil
+    if filter.range == 'series' then
+        for i=#rows,1,-1 do if rows[i].plan then plan = rows[i].plan; break end end
+        if not plan then return out end
+    end
     for _,one in ipairs(rows) do
-        local fits = filter.range ~= 'launch' or one.here
+        local fits = (filter.range ~= 'launch' or one.here) and (not plan or one.plan == plan)
         for _,aspect in ipairs(aspects) do
             if filter[aspect] ~= nil and tally[aspect](one) ~= filter[aspect] then fits = false; break end
         end

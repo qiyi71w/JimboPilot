@@ -55,7 +55,8 @@ local function parse(line)
     if not one.id:match('^%x+$') or #one.id ~= 16 or not counts(one.made) or not counts(one.strategies)
         or type(one.packages) ~= 'table' or not time(one.started) or not time(one.at)
         or one.result ~= nil and (not outcomes[one.result] or type(one.ended) ~= 'number' or not time(one.ended))
-        or one.blind ~= nil and type(one.blind) ~= 'string' or one.origin ~= nil and type(one.origin) ~= 'string' then return end
+        or one.blind ~= nil and type(one.blind) ~= 'string' or one.origin ~= nil and type(one.origin) ~= 'string'
+        or one.plan ~= nil and type(one.plan) ~= 'string' then return end
     for _,p in ipairs(one.packages) do
         if type(p) ~= 'table' or type(p.package) ~= 'string' or type(p.engine) ~= 'string' or type(p.sha256) ~= 'string' then return end
     end
@@ -371,6 +372,13 @@ function results.update()
     open(G.SETTINGS.profile)
     if current then watch() end
     if pending and (not retry or now() >= retry) then flush() end
+end
+
+-- The run being played is part of this continuous run. A run that had its result before has no entry to come.
+function results.join(plan)
+    if not current or current.plan == plan then return end
+    current.plan = plan
+    if book.known[current.id] == current then touch(book,current) end
 end
 
 -- The entries of the profile in use, oldest first, how many lines of its files could not be read, and a table that is

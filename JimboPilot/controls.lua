@@ -174,7 +174,7 @@ end
 local draw = love.draw
 function love.draw()
     draw()
-    if not speed.visible() then panel.cancelDrag(); panel.aside(); return end
+    if not speed.visible() then panel.cancelDrag(); panel.aside(held[1]); return end
     g.push('all')
     g.origin(); g.setShader()
     local plan = guidance.plan()
@@ -330,7 +330,7 @@ function love.keypressed(k,scan,repeated,...)
         held[k]=true
         return
     end
-    if keys[k] and speed.visible() and guidance.enabled and not G.CONTROLLER.text_input_hook then
+    if keys[k] and (speed.visible() or k=='f4' and auto.between()) and guidance.enabled and not G.CONTROLLER.text_input_hook then
         if not repeated then panel.press(keys[k]) end
         held[k]=true
         return

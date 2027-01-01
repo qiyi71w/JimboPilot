@@ -136,6 +136,10 @@ end
 local function takeover()
     if job or receipt or JimboPilot.auto.running() then step.stop(true) end
 end
+-- Whether a click can be meant for the table, or for the page that ends a run while full auto stands there.
+local function live()
+    return not G.SETTINGS.paused or JimboPilot.auto.between()
+end
 local function pressTarget(target)
     if target and target ~= G.ROOM and not menu(target) then takeover() end
 end
@@ -144,7 +148,7 @@ end
 local checked
 function step.blockInput(target)
     input=true
-    if target and not G.SETTINGS.paused then
+    if target and live() then
         checked=G.CONTROLLER.L_cursor_queue
         pressTarget(target.states.click.can and target or target:can_drag())
     end
@@ -152,22 +156,34 @@ end
 local left = Controller.L_cursor_press
 function Controller:L_cursor_press(...)
     local result = left(self,...)
-    if not self.cursor_down.handled and not G.SETTINGS.paused and (not checked or checked~=self.L_cursor_queue) then
+    if not self.cursor_down.handled and live() and (not checked or checked~=self.L_cursor_queue) then
         pressTarget(self.cursor_down.target)
     end
     checked=nil
     return result
 end
 
+-- What a click is for while the game has locked its controls. It does not say what is under the cursor then.
+local function under(x, y)
+    local c, unit = G.CONTROLLER, G.TILESCALE*G.TILESIZE
+    c:get_cursor_collision({x=x/unit,y=y/unit})
+    for _,node in ipairs(c.collision_list) do
+        if node.states.hover.can then return node.states.click.can and node or node:can_drag() end
+    end
+end
 local down, up = love.mousepressed, love.mousereleased
 function love.mousepressed(x,y,b,...)
     input = true
     local c = G.CONTROLLER
-    if not G.SETTINGS.paused then
+    if G.screenwipe and JimboPilot.auto.between() then
+        -- The game tells of nothing under the cursor while it wipes the screen for the next run.
+        takeover()
+    elseif live() then
         -- Native right-click clears a selection even over the empty table.
         if b == 2 and G.hand and G.hand.highlighted[1] then takeover()
         elseif b == 2 or (b == 1 and (c.locked or c.locks.frame)) then
-            pressTarget(c.hovering.target or c.focused.target)
+            local target = c.hovering.target or c.focused.target
+            pressTarget(target and target ~= G.ROOM and target or under(x,y))
         end
     end
     return down(x,y,b,...)

@@ -15,13 +15,16 @@ local owner
 local acknowledged = setmetatable({},{__mode='k'})
 
 local function name(set,key) return localize{type='name_text',set=set,key=key} end
-local ranges = {{value='launch'},{value=10},{value=50},{value=100}}
+scoreboard.name = name
+local ranges = {{value='series'},{value='launch'},{value=10},{value=50},{value=100}}
 local kinds = {auto='纯自动',mixed='混合',manual='手动'}
 local strategies = {fast='快速',balanced='均衡',deep='深度',mixed='混合策略',none='未记录策略'}
 scoreboard.strategies = strategies
 -- By aspect: what it is called while it is not used, and what a value is called. `entry` is one that has the value.
 local aspects = {
-    {id='range',all='全部对局',label=function(v) return v=='launch' and '本次启动' or '最近 '..v..' 局' end},
+    {id='range',all='全部对局',label=function(v)
+        return v=='series' and '本次持续运行' or v=='launch' and '本次启动' or '最近 '..v..' 局'
+    end},
     {id='kind',all='全部类型',label=function(v) return kinds[v] end},
     {id='deck',all='全部牌组',label=function(v) return name('Back',v) end},
     {id='stake',all='全部难度',label=function(v)
@@ -85,8 +88,11 @@ local function percent(rate) return ('%.1f%%'):format(100*rate) end
 -- All automatic runs of the profile, whatever the page is filtered by.
 function scoreboard.line()
     refresh()
-    if not auto.rate then return '纯自动战绩 暂无' end
-    return ('纯自动 %d胜%d负 %s 连胜%d 最高%d'):format(auto.won,auto.lost,percent(auto.rate),auto.wins,auto.mostWins)
+    return scoreboard.told('纯自动',auto)
+end
+function scoreboard.told(label, s)
+    if not s.rate then return label..'战绩 暂无' end
+    return ('%s %d胜%d负 %s 连胜%d 最高%d'):format(label,s.won,s.lost,percent(s.rate),s.wins,s.mostWins)
 end
 
 function scoreboard.unsaved() return results.failed and '战绩未保存，会自动重试' end
