@@ -450,10 +450,9 @@ function cases.Turns()
             end
         end
     end
-    -- The other way to sort, with no card changing its place: words are asked about again, a plan stays and is not.
-    -- The moves have undone each other, so the hand lies sorted by rank again.
-    next(); advice(a,{{op='move',zone='hand',ref=ref(a,'hand',1),anchor=ref(a,'hand',2),side='after'},
-        {op='discard',cards={ref(a,'hand',1)}}}); advised(); assert(guide.manual); n=count.page
+    -- The other way to sort, with no card changing its place: a table without advice is asked about again, a plan stays
+    -- and is not. The moves have undone each other, so the hand lies sorted by rank again.
+    next(); kit.say('error',{game=a.game,point=a.point,id=a.id,code='invalid'}); advised(); assert(guide.reason); n=count.page
     sortBy('sort_hand_suit'); onward(n); local p=kit.newest(); previous='sort 1'
     assert(p.command==previous and p.visible.sort_mode=='suit desc' and count.page==n+1)
     next(); advice(a,{{op='play',cards={ref(a,'hand',1)}}}); advised(); n=count.page
@@ -620,9 +619,8 @@ function cases.Game()
             if idea.still then n=-1 end
         else
             local plan=guide.plan()
-            note('decision',plan and plan.kind or guide.manual and kit.last().action.steps[1].op or 'none',plan and plan.label or guide.status,g.round,n)
+            note('decision',plan and plan.kind or 'none',plan and plan.label or guide.status,g.round,n)
             if plan then kit.byHand()
-            elseif guide.manual then kit.byWords()
             else note('no advice',guide.reason,guide.hint); pass() end
         end
         onward(n)

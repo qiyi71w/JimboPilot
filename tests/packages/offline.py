@@ -33,12 +33,12 @@ class Lua:
         for f in (lib.luaL_openlibs, lib.lua_close):
             f.argtypes = [C.c_void_p]
 
-    def run(self, *args):
-        """offline.lua with these strings. Its working folder is the game data folder."""
+    def run(self, script, *args):
+        """A script of this folder with these strings, in the current folder."""
         s = self.lib.luaL_newstate()
         self.lib.luaL_openlibs(s)
-        code = (HERE / 'offline.lua').read_bytes()
-        failed = self.lib.luaL_loadbuffer(s, code, len(code), b'@offline.lua')
+        code = (HERE / script).read_bytes()
+        failed = self.lib.luaL_loadbuffer(s, code, len(code), b'@' + script.encode())
         if not failed:
             for x in args:
                 self.lib.lua_pushstring(s, str(x).encode())
@@ -93,7 +93,7 @@ def main():
                 elif case == 'unreadable':
                     (package / 'manifest.json').write_text('{"package":')
             detail = next(iter(changes), None) or (script or [''])[0].partition('=')[0]
-            message = lua.run(data.as_posix(), case, detail)
+            message = lua.run('offline.lua', data.as_posix(), case, detail)
             failures += message is not None
             print('FAILED' if message else 'ok', case, detail, message or '', flush=True)
     else:
@@ -105,7 +105,7 @@ def main():
         # Somewhere inside a run, with pages before and after.
         inside = [i for i in range(1, len(games) - 1) if games[i - 1] == games[i] == games[i + 1]]
         picks = sorted(random.Random(args.seed).sample(inside, args.restarts)) if args.part == 'resume' else []
-        message = lua.run(data.as_posix(), args.part, ' '.join(str(i + 1) for i in picks))
+        message = lua.run('offline.lua', data.as_posix(), args.part, ' '.join(str(i + 1) for i in picks))
         print(message or f'{args.part}: {len(pages)} pages, new processes at {picks}')
         failures = message is not None or not samples.check(args.samples / 'answers.jsonl', data / 'answers.jsonl')
     raise SystemExit(bool(failures))

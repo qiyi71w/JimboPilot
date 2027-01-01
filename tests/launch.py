@@ -22,14 +22,16 @@ LOVELY = 'ccfed59e4d245b7802c684fc86708e0a937f584d6e07d1ecc11e8eae22f9fc1a'
 sys.path.insert(0, str(ROOT / 'tests/packages'))
 from install import install
 
-# What stands in the package folder for each case of routes P, A and H: the scripted package's behaviour at each start,
+# What stands in the package folder for each case of routes P, A, H and E: the scripted package's behaviour at each start,
 # None for the adapter, nothing if there is no package.
 PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=['half'], Long=['long'], Exit=['exit', 'exit', 'exit', 'ready'],
                        Quit=['ready'], Crash=['ready']),
                 A=dict.fromkeys(('Walk', 'Step', 'Sale', 'Empty', 'Other', 'Challenge', 'Endless')) |
-                dict.fromkeys(('Refuse', 'Break', 'Order', 'HangPage', 'HangAsk', 'Words', 'Move', 'Pass'), ['driven']),
+                dict.fromkeys(('Refuse', 'Break', 'Order', 'HangPage', 'HangAsk', 'Move', 'Pass'), ['driven']),
                 H=dict.fromkeys(('Game', 'Each', 'Midas', 'Vampire', 'Dna', 'House', 'Psychic', 'Heart', 'Off', 'Sort')) |
-                dict.fromkeys(('Player', 'Step', 'Hurry', 'Turns'), ['driven']))
+                dict.fromkeys(('Player', 'Step', 'Hurry', 'Turns'), ['driven']),
+                E=dict.fromkeys(('Ends', 'Twins', 'Hidden', 'Reasons', 'Unclear', 'Guard', 'Look', *(
+                    f'{name}{speed}' for name in ('Redeem', 'Use', 'Boss', 'Sell', 'Item', 'Moves') for speed in (1, 4))), ['driven']))
 
 
 def play(window, steps, env):
@@ -155,7 +157,7 @@ def launch(args, case):
     if source.count(anchor) != 1:
         raise ValueError('Unexpected Steamodded boot sequence')
     driver = {'B': 'blind', 'S': 'step', 'Y': 'consume', 'D': 'shop', 'C': 'round', 'O': 'reorder', 'J': 'joint', 'K': 'pack',
-              'P': 'package', 'V': 'page', 'A': 'advice', 'H': 'advice'}.get(route, 'main')
+              'P': 'package', 'V': 'page', 'A': 'advice', 'H': 'advice', 'E': 'advice'}.get(route, 'main')
     probes = ['desktop', driver] if args.lovely else [driver]
     loader.write_text(source.replace(anchor, anchor + ''.join(f"\n    dofile(os.getenv('HOME')..'/probe/{name}.lua')" for name in probes)))
     if route == 'U' or (route == 'B' and mode == 'U'):
@@ -250,7 +252,7 @@ def main():
     parser.add_argument('--cache', type=Path, required=True)
     parser.add_argument('--runs', type=Path, required=True)
     parser.add_argument('--restart', type=Path, help='settings.jkr from an earlier isolated run')
-    parser.add_argument('--build', help='build 04 for the client\'s system, in its own spelling; for routes P, A and H')
+    parser.add_argument('--build', help='build 04 for the client\'s system, in its own spelling; for routes P, A, H and E')
     parser.add_argument('--lovely', type=Path, help='the Lovely archive for Windows; runs the Windows client from WSL')
     parser.add_argument('--python', help='the Windows Python, as WSL names it')
     args = parser.parse_args()
@@ -259,7 +261,7 @@ def main():
     if args.lovely and not args.python:
         parser.error('--lovely needs --python')
     if not args.build and any(c.split('-')[1] in PACKAGES.get(c.split('-')[0], ()) for c in args.cases):
-        parser.error('Routes P, A and H need --build')
+        parser.error('Routes P, A, H and E need --build')
     args.runs.mkdir(parents=True, exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(lambda case: launch(args, case), args.cases))
