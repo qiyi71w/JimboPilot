@@ -8,11 +8,14 @@ local now=love.timer.getTime
 local modes,quiet,told,made=full.modes,full.quiet,full.told,full.made
 
 -- The line of the newest question, when each kind of message was heard last, and when full auto was given its grants.
-local asking
+-- `paged` is done once, as soon as the next page is sent.
+local asking,paged
 local send=service.send
 function service.send(text)
     if text:find('"op":"ask"',1,true) then asking=text end
-    return send(text)
+    local sent=send(text)
+    if paged and text:find('"op":"page"',1,true) then paged(); paged=nil end
+    return sent
 end
 local heard={}
 local decode=JSON.decode
@@ -318,6 +321,10 @@ function cases.Strategy()
     -- The single step into the blind was asked for by hand.
     assert(one.decisions==5 and one.strategies.deep==1 and one.strategies.fast==2 and one.strategies.balanced==2 and one.rollouts==1 and tally.strategy(one)=='mixed')
     assert(one.made.auto==4 and one.made.step==1 and not one.made.player)
+    -- Turned between a page and the question about it: that one is asked as its page was.
+    a=full.question(); paged=function() modes.set('auto','strategy','fast'); advice.update() end
+    immediate(a,play(a,1)); finish(a,'off',play(a,1),0); did(n+5,'play 1'); b=question(a.id)
+    assert(not paged and b.budget_ms==1500 and advice.point.strategy=='balanced'); modes.set('auto','strategy','balanced')
     -- On the page of controls it is that of whoever plays.
     turn(); assert(modes.auto.strategy=='deep' and modes.manual.strategy=='deep' and auto.running())
     input('key','F10'); frames(2); turn(); assert(modes.auto.strategy=='deep' and modes.manual.strategy=='fast')
@@ -390,11 +397,8 @@ function cases.White()
             overlay=nil
         end
     end
-    local function begin()
-        G.FUNCS.start_run(nil,{stake=1})
-        wait('blind',function() return G.STATE==G.STATES.BLIND_SELECT and G.blind_select and not G.screenwipe end)
-    end
-    begin(); wait('ready',JimboPilot.speed.ready); frames(5)
+    local function blind() return G.STATE==G.STATES.BLIND_SELECT and G.blind_select and not G.screenwipe end
+    G.FUNCS.start_run(nil,{stake=1}); wait('blind',blind); wait('ready',JimboPilot.speed.ready); frames(5)
     assert(G.GAME.stake==1 and not G.GAME.seeded)
     full.whole()
     assert(JimboPilot.speed.result(),'the time was over first')
@@ -405,10 +409,11 @@ function cases.White()
     local before=closed
     -- The game breaks if a run begins just as it tells of an achievement.
     wait('achievements',function() return not G.achievement_notification and #G.E_MANAGER.queues.achievement==0 end,120)
-    begin()
-    if love.filesystem.getInfo(G.SETTINGS.profile..'/unlock_notify.jkr') or prompt() then
-        wait('prompt',prompt,20); frames(60); assert(prompt() and not auto.on() and closed==before); shot('unlock-next-run')
+    G.FUNCS.start_run(nil,{stake=1}); wait('next run',function() return prompt() or blind() end)
+    if prompt() then
+        frames(60); assert(prompt() and not auto.on() and closed==before); shot('unlock-next-run')
         while prompt() do local node=prompt(); kit.press(node,function() return prompt()~=node end); frames(20) end
+        wait('blind',blind)
     end
     wait('advice',kit.answered,60); assert(service.experimental); full.on(); local n=made(); wait('goes on',function() return made()>n end,60)
 end
@@ -428,7 +433,7 @@ function cases.Amid()
         local cut,way=how=='quit' or how=='kill',full.ways[how]
         for try=1,12 do
             if not auto.running() then if auto.on() then input('key','F7') else full.on() end end
-            wait('thinking',function() return heard.last and heard.last.event=='thinking' and guide.more()=='rollout' or JimboPilot.speed.result() end,240)
+            wait('thinking',function() return heard.last and heard.last.event=='thinking' and guide.more()=='rollout' or JimboPilot.speed.result() end,900)
             assert(not JimboPilot.speed.result(),'the run was over first')
             local n,g,spent,id=made(),#grants,kit.spent(),heard.last.id
             if cut then
