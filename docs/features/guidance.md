@@ -9,7 +9,8 @@
 把推理包放到游戏数据目录的 `JimboPilot/packages/jimbomind-v2-pilot1/`，`manifest.json` 直接位于这个文件夹里。游戏数据目录就是存放 `settings.jkr` 的目录，Windows 上与 `Mods/` 并列。路径可以含中文和空格。
 
 - Windows 和 Linux 用各自的包，都只支持 x64。Linux 需要 glibc 2.38 或更新，例如 Ubuntu 24.04；Ubuntu 22.04 启动不了。
-- 推理在 CPU 上进行。
+- 推理在 CPU 上进行。推理包运行时约占 300 MB 内存，Windows 上会提交约 400 MB。
+- 解压后 Windows 版约 560 MB，Linux 版约 800 MB。
 
 ## 推理包的连接状态
 
