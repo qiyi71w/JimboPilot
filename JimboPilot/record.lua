@@ -6,7 +6,8 @@ local page = scene.page
 local now = love.timer.getTime
 -- `page` is the table as it was read last, `commands` what was accepted since. `sent` goes up with every command
 -- that ends a decision. `made` tells how many commands each side gave in this run, whatever became of the counts.
-local record = {}
+-- `agent` is on whose grant the assistant acts: 'step' or 'auto'.
+local record = {agent='step'}
 local zones = {'hand','jokers','consumeables'}
 local pages, clicks, actor = 0, 0, 'player'
 -- `trying`: clicks that the game takes a moment later. `last`: the newest command. `held`: the card being dragged.
@@ -17,7 +18,7 @@ local departures = {hand=0,jokers=0}
 
 local function reset()
     run, trying, last, held, closed = G.GAME, {}, nil, nil, nil
-    record.page, record.commands, record.sent, record.made = nil, {}, 0, {player=0,step=0}
+    record.page, record.commands, record.sent, record.made = nil, {}, 0, {player=0,step=0,auto=0}
 end
 reset()
 
@@ -414,9 +415,9 @@ local function arranged(area, before, by, card, text)
     return function() return settled(entry) end
 end
 
--- A single step has just moved this card in its row.
+-- The assistant has just moved this card in its row.
 function record.moved(area, before, card)
-    return arranged(area,before,'step',card)
+    return arranged(area,before,record.agent,card)
 end
 
 for button,text in pairs({sort_hand_value='sort 0',sort_hand_suit='sort 1'}) do
@@ -456,15 +457,16 @@ end
 
 local function unconfirmed() return false end
 
--- Gives the command of a single step. Returns what tells when the game has settled it. A click that the game did
--- not take stays unconfirmed.
+-- Gives a command of the assistant. Returns what tells when the game has settled it. A click that the game did not
+-- take stays unconfirmed, and the second value is true.
 function record.commit(click, node)
     local before = last
-    actor = 'step'
+    actor = record.agent
     click(node)
     actor = 'player'
     local entry = last
-    return entry ~= before and function() return settled(entry) end or unconfirmed
+    if entry == before then return unconfirmed, true end
+    return function() return settled(entry) end
 end
 
 -- The newest page whose counts the package has told, and what was accepted since.

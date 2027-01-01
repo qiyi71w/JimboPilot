@@ -10,8 +10,13 @@ local function menu(target)
         or target and G.deck and G.deck.cards and G.deck.cards[1] == target
 end
 
-local function available()
-    return focused and love.window.hasFocus() and speed.visible() and not input
+-- Whether the player has the window in front.
+function step.attended()
+    return focused and love.window.hasFocus() and not love.window.isMinimized()
+end
+
+local function available(by)
+    return (step.attended() or by == 'auto' and JimboPilot.auto.unattended()) and speed.visible() and not input
         and not G.CONTROLLER.L_cursor_queue and not G.CONTROLLER.text_input_hook
         and not G.CONTROLLER.held_keys.r
         and not (love.mouse.isDown(1) and menu(G.CONTROLLER.cursor_down.target))
@@ -19,13 +24,20 @@ end
 
 function step.cancel()
     if not job then return end
+    local auto = job.grant.by == 'auto'
     job = nil
+    -- Full auto says itself why it does not go on.
+    if auto then step.status = nil; return end
     step.status = '已停止'
     noticeUntil = now()+1.2
 end
 
-function step.stop()
+-- `taken` if the player did something at the table. That ends full auto only while it plays, not while it waits for
+-- the player. It takes its own grant back and gives the speed back, and the advice stays for the player.
+function step.stop(taken)
     input = true
+    local auto = JimboPilot.auto
+    if (not taken or auto.running()) and auto.stop(taken and '你已接管，自动停止' or '自动已停止') then return end
     step.cancel()
     if not receipt and guidance.enabled then
         step.status, noticeUntil = '已停止', now()+1.2
@@ -37,16 +49,30 @@ end
 local function queue(grant)
     -- The only pending work is this replaceable local slot. Never enqueue
     -- a future click or a timer in the game's event manager.
-    job = {grant=grant, due=now()+0.32}
+    -- A single step lets the player follow. Full auto waits for the game alone.
+    job = {grant=grant, due=now()+(grant.by == 'auto' and 0 or 0.32)}
 end
 
-function step.start()
-    if job or receipt or not guidance.enabled or not available() then return false end
+-- One grant for the action advised now. `by` is 'auto' for full auto and left out for a single step.
+function step.start(by)
+    by = by or 'step'
+    if job or receipt or not guidance.enabled or not available(by) then return false end
+    if by == 'step' and JimboPilot.auto.running() then return false end
     local action = guidance.claim()
     if not action then return false end
-    noticeUntil, step.status = nil, '单步执行'
-    queue({action=action, state=action.executor.begin(action), run=G.GAME, profile=G.SETTINGS.profile})
+    noticeUntil, step.status = nil, by == 'step' and '单步执行' or nil
+    queue({by=by, action=action, state=action.executor.begin(action), run=G.GAME, profile=G.SETTINGS.profile})
     return true
+end
+
+-- Whether a grant is out, or what was done with it is still to be settled.
+function step.busy()
+    return job ~= nil or receipt ~= nil
+end
+
+-- Whether the game gave no sign of having taken the click at all.
+function step.unaccepted()
+    return receipt ~= nil and receipt.unaccepted
 end
 
 -- Whether the current grant is for this very action.
@@ -64,7 +90,7 @@ function step.recheck()
         return false
     end
     -- What was done before needs its page first, or it could not be counted.
-    return plan.ready and available() and not record.changed() and ticket == job
+    return plan.ready and available(grant.by) and not record.changed() and ticket == job
 end
 
 function step.wake(ticket)
@@ -73,10 +99,11 @@ function step.wake(ticket)
     local action = grant.action
     -- Re-read at the synchronous boundary. A stop inside validation wins.
     if not step.recheck() or ticket ~= job then return end
-    local confirm = action.executor.send(grant.state,action)
+    record.agent = grant.by
+    local confirm, unaccepted = action.executor.send(grant.state,action)
     if confirm then
         job, noticeUntil = nil, nil
-        receipt = {run=grant.run, profile=grant.profile, confirm=confirm}
+        receipt = {run=grant.run, profile=grant.profile, confirm=confirm, unaccepted=unaccepted}
         guidance.analyze()
         step.pending, step.status = true, '结果待确认'
         guidance.status = step.status
@@ -107,7 +134,7 @@ end
 -- Block the whole input batch, even for an already-released button. Resolve
 -- the native press before Controller:update can start a drag or click.
 local function takeover()
-    if job or receipt then step.stop() end
+    if job or receipt or JimboPilot.auto.running() then step.stop(true) end
 end
 local function pressTarget(target)
     if target and target ~= G.ROOM and not menu(target) then takeover() end

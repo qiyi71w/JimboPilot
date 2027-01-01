@@ -157,6 +157,18 @@ function guidance.interrupt()
     if request and not action and not point.answered then clear('已停止') end
 end
 
+-- Why nothing more comes for this table: it was 'answered' without an action, or the advice was 'lost'.
+function guidance.stuck()
+    if point and not action and not request then return point.answered and 'answered' or 'lost' end
+end
+
+-- Why there can be no advice at all, and what comes next if that needs saying.
+function guidance.trouble()
+    if not environment.supported then return environment.reason end
+    if not source then return '未连接建议源' end
+    if standing then return standing() end
+end
+
 -- `status()` tells why the provider cannot be asked now and what comes next,
 -- or returns nil. `followed()` runs when the record has a new page although
 -- the advice still stands. Both can be left out.
@@ -177,7 +189,10 @@ end
 function guidance.toggle()
     guidance.enabled = not guidance.enabled
     guidance.analyze()
-    if not guidance.enabled then speed.restore() end
+    if not guidance.enabled then
+        JimboPilot.auto.stop()
+        speed.restore()
+    end
     guidance.saveFailed = not love.filesystem.write(preference,guidance.enabled and 'on' or 'off')
 end
 
@@ -270,9 +285,8 @@ function guidance.update()
     if not run or not guidance.enabled then return end
     if not environment.supported then return clear(environment.reason) end
     if JimboPilot.step.pending then guidance.status = '结果待确认'; return end
-    if not source then guidance.status = '未连接建议源'; return end
-    local status, hint
-    if standing then status, hint = standing() end
+    local status, hint = guidance.trouble()
+    if not source then guidance.status = status; return end
     if status then
         if point then guidance.analyze() end
         down, guidance.status, guidance.hint = true, status, hint

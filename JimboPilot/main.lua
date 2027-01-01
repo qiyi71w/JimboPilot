@@ -8,7 +8,9 @@ local record = scene.record
 assert(SMODS.load_file('saved.lua'))(record, scene.page)
 local step = assert(SMODS.load_file('step.lua'))(guidance, speed, record)
 local advice = assert(SMODS.load_file('advice.lua'))(guidance, service, scene.page, record)
-JimboPilot = {speed = speed, guidance = guidance, step = step, service = service, page = scene.page, record = record, advice = advice}
+local modes = assert(SMODS.load_file('modes.lua'))()
+local auto = assert(SMODS.load_file('auto.lua'))(guidance, speed, record, step, service, modes)
+JimboPilot = {speed = speed, guidance = guidance, step = step, service = service, page = scene.page, record = record, advice = advice, auto = auto}
 guidance.setSource(advice.request, service.text, advice.follow)
 
 local update = love.update
@@ -20,7 +22,8 @@ function love.update(dt)
     service.update(environment.supported and guidance.enabled and speed.playing() and G.GAME.stake)
     advice.update()
     guidance.update()
+    auto.update()
     step.update()
 end
 
-assert(SMODS.load_file('controls.lua'))(speed, guidance, environment, service)
+assert(SMODS.load_file('controls.lua'))(speed, guidance, environment, service, modes)
