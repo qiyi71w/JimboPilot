@@ -19,104 +19,155 @@ local function project(node)
     return x,y,w,w*node.VT.h/node.VT.w,math.atan2(ay-y,ax-x)
 end
 
-local function mark(node,scale,color,neighbor,anchor,move,cover)
-    if node.REMOVED or not node.states.visible or node.VT.w<=0 then return end
-    local x,y,w,h,r = project(node)
-    -- The pack's Use node extends behind the card. Only the exposed
-    -- strip below the card can receive a player's click.
-    if cover then
-        local _,cy,_,ch=project(cover)
-        local hidden=math.max(0,cy+ch/2-(y-h/2))
-        if hidden>=h then return end
-        y,h=y+hidden/2,h-hidden
-    end
-    w,h = w+5*scale,h+5*scale
+-- How far the game's card shader brings a point towards the eye. This is the
+-- `position` of its dissolve shader, which every card face is drawn with.
+local function lean(card,x,y)
+    local tilt = card.tilt_var
+    if not tilt or G.SETTINGS.reduced_motion then return 0 end
+    local w,h = g.getDimensions()
+    -- Packs are bigger and tilt less.
+    local unit = G.TILESCALE*G.TILESIZE*(card.mouse_damping or 1)
+    local mid = math.sqrt(((x-w/2)^2+(y-h/2)^2)/(w*w+h*h))
+    local reach = ((x-tilt.mx)^2+(y-tilt.my)^2)/(unit*unit)
+    return 0.2*(-0.03-0.3*math.max(0,0.3-mid))*(card.hover_tilt or 0)*reach/(2-mid)
+end
+
+-- How many of the 71 columns of a sprite the card fills. All fill 93 of the 95 rows.
+local function art(card)
+    local set = card.ability.set
+    return card.ability.consumeable and 63 or set=='Voucher' and 59 or set=='Booster' and 57 or 69
+end
+
+-- The corners clockwise from the top left, and the line around them.
+local cx,cy,depth,outline = {},{},{},{}
+local function frame(card,scale,color,neighbor)
+    if card.REMOVED or not card.states.visible or card.VT.w<=0 then return end
+    local x,y,w,h,r = project(card)
+    w,h = w*art(card)/71+5*scale,h*93/95+5*scale
     -- Clip to the exposed part of the fan, leaving the next rank readable.
+    local visible = w
     local drag = G.CONTROLLER.dragging.target
-    if neighbor and neighbor.VT.w>0 and neighbor~=drag and node~=drag then
+    if neighbor and neighbor.VT.w>0 and neighbor~=drag and card~=drag then
         local nx,_,nw = project(neighbor)
-        local visible = math.min(w,math.max(24*scale,nx-nw/2-x+w/2-2*scale))
-        x,w = x-(w-visible)/2,visible
+        visible = math.min(w,math.max(24*scale,nx-nw/2-x+w/2-2*scale))
     end
-    g.push(); g.translate(x,y); g.rotate(r)
-    g.setColor(base); g.setLineWidth(6*scale)
-    g.rectangle('line',-w/2,-h/2,w,h,7*scale)
-    g.setColor(color); g.setLineWidth((color==mint and 2 or 3)*scale)
-    g.rectangle('line',-w/2,-h/2,w,h,7*scale)
-    g.pop()
-    -- Shop prices occupy the top centre; raised inventory cards can touch
-    -- the top of the screen. Keep the badge beside the price and in view.
-    if not move and not anchor and node.area
-        and (node.area==G.shop_jokers or node.area==G.shop_vouchers or node.area==G.shop_booster or node.area==G.jokers
-            or node.area==G.consumeables) then
-        x=x-w/2+10*scale
-        y=math.max(y,h/2+25*scale)
+    local cos,sin = math.cos(r),math.sin(r)
+    for i=1,4 do
+        local u,v = (i==1 or i==4) and -w/2 or w/2,i<3 and -h/2 or h/2
+        cx[i],cy[i] = x+u*cos-v*sin,y+u*sin+v*cos
+        depth[i] = lean(card,cx[i],cy[i])
     end
+    local k = visible/w
+    for i=2,3 do
+        local l = i==2 and 1 or 4
+        cx[i],cy[i],depth[i] = cx[l]+(cx[i]-cx[l])*k,cy[l]+(cy[i]-cy[l])*k,depth[l]+(depth[i]-depth[l])*k
+    end
+    -- The picture is then bent like an old screen, by the numbers the game gives its CRT shader.
+    local mx,my,crt = g.getWidth()/2,g.getHeight()/2,G.SETTINGS.GRAPHICS.crt*0.003
+    for i=1,4 do
+        local px,py = (cx[i]-mx)/mx/(1+depth[i]),(cy[i]-my)/my/(1+depth[i])
+        cx[i] = mx+mx*px/(1-0.008*crt+0.07*crt*py*py)
+        cy[i] = my+my*py/(1-0.008*crt+0.1*crt*px*px)
+    end
+    local n = 0
+    for i=1,4 do
+        local p,q = (i+2)%4+1,i%4+1
+        local a = 7*scale/math.sqrt((cx[p]-cx[i])^2+(cy[p]-cy[i])^2)
+        local b = 7*scale/math.sqrt((cx[q]-cx[i])^2+(cy[q]-cy[i])^2)
+        for t=0,1,0.25 do
+            local before,after = (1-t)^2*a,t^2*b
+            outline[n+1] = cx[i]+before*(cx[p]-cx[i])+after*(cx[q]-cx[i])
+            outline[n+2] = cy[i]+before*(cy[p]-cy[i])+after*(cy[q]-cy[i])
+            n = n+2
+        end
+    end
+    -- Without other signs on the cards, the width tells red from green too.
+    local width = color==red and 4 or color==mint and 2 or 3
+    g.setColor(base); g.setLineWidth((width+3)*scale); g.polygon('line',outline)
+    g.setColor(color); g.setLineWidth(width*scale); g.polygon('line',outline)
+    return x-(w-visible)/2,y,visible,h,r
+end
+
+-- A card to move shows which way, and the card in its place the number it will have.
+local function move(card,scale,color,neighbor,step)
+    local x,y,w,h,r = frame(card,scale,color,neighbor)
+    if not x then return end
+    local above = y-h/2-13*scale
     g.push()
-    if anchor=='right' then g.translate(x+w/2+13*scale,y); g.rotate(math.pi/2)
-    elseif move then
-        local above=y-h/2-13*scale
-        if color==gold and above<11*scale then
-            -- Keep the arrow beside the raised top corner, away from the
-            -- sell button at mid-height and the tooltip below the card.
-            local side=move.from<move.to and -1 or 1
-            local offset=w/2+h/2*math.abs(math.sin(r))+16*scale
-            g.translate(x+side*offset,11*scale)
-        else g.translate(x,math.max(11*scale,above)) end
-    else g.translate(x,y+(anchor=='bottom' and 1 or -1)*(h/2+13*scale)) end
+    if color==gold and above<11*scale then
+        -- Keep the arrow beside the raised top corner, away from the
+        -- sell button at mid-height and the tooltip below the card.
+        local side = step.from<step.to and -1 or 1
+        local offset = w/2+h/2*math.abs(math.sin(r))+16*scale
+        g.translate(x+side*offset,11*scale)
+    else g.translate(x,math.max(11*scale,above)) end
     g.scale(scale)
-    if move and color==gold then
+    if color==gold then
         box(-11,-10,22,20,base)
-        if move.from>move.to then g.scale(-1,1) end
+        if step.from>step.to then g.scale(-1,1) end
         g.setColor(gold); g.setLineWidth(3); g.setLineJoin('bevel')
         g.line(-7,0,6,0); g.line(0,-6,6,0,0,6)
-    elseif move then
+    else
         local font = G.LANG.font.FONT
-        local label = '第 '..move.to..' 位'
+        local label = '第 '..step.to..' 位'
         local k = 18/font:getHeight()
         local width = font:getWidth(label)*k
         box(-width/2-6,-11,width+12,22,base)
         g.setColor(mint); g.print(label,font,-width/2,-9,0,k,k)
-    elseif color==gold then
-        if anchor=='bottom' then g.scale(1,-1) end
-        g.setColor(base); g.polygon('fill',-11,-6,11,-6,0,6)
-        g.setColor(color); g.polygon('fill',-7,-4,7,-4,0,3)
-    else
-        box(-11,-10,22,20,base)
-        g.setColor(color); g.setLineWidth(3); g.setLineJoin('bevel')
-        if color==mint then g.line(-6,0,-2,4,6,-5)
-        else g.line(-5,-5,5,5); g.line(5,-5,-5,5) end
     end
     g.pop()
 end
 
+-- Where there is room for an arrow: beyond the edge that a card leaves in view,
+-- or beside a button that stands on its own.
+local sides = {
+    buy='below',redeem='below',open='below',pick='below',buy_use='right',sell='right',use='right',
+    select='above',skip='below',reroll_boss='below',cash='left',pass='right',
+    play='left',discard='right',reroll='left',leave='left'
+}
+local function arrow(node,scale,kind)
+    if node.REMOVED or not node.states.visible or node.VT.w<=0 then return end
+    local x,y,w,h = project(node)
+    local side = sides[kind]
+    -- The last consumable can stand so close to the edge of a narrow window that its buttons touch it.
+    if side=='right' and x+w/2+20*scale>g.getWidth() then
+        side,x = kind=='sell' and 'above' or 'below',x+w/2-14*scale
+    end
+    g.push(); g.translate(x,y)
+    if side=='left' then g.translate(-w/2,0); g.rotate(math.pi/2)
+    elseif side=='right' then g.translate(w/2,0); g.rotate(-math.pi/2)
+    elseif side=='above' then g.translate(0,-h/2); g.rotate(math.pi)
+    else g.translate(0,h/2) end
+    g.scale(scale)
+    g.setColor(base); g.polygon('fill',0,1,14,20,-14,20)
+    g.setColor(gold); g.polygon('fill',0,5.5,9,17.5,-9,17.5)
+    g.pop()
+end
+
 local function markers(plan,scale)
-    local moves=plan.moves
+    local moves = plan.moves
     if moves and not moves.done then
         if moves.ready then
-            local cards=moves.cards
-            mark(moves.card,scale,gold,cards[moves.from+1],nil,moves)
-            mark(cards[moves.to],scale,mint,cards[moves.to+1],nil,moves)
+            local cards = moves.cards
+            move(moves.card,scale,gold,cards[moves.from+1],moves)
+            move(cards[moves.to],scale,mint,cards[moves.to+1],moves)
         end
         return
     end
-    if plan.pack and plan.item then
-        if plan.wrong then mark(plan.wrong,scale,red) end
-        mark(plan.item,scale,plan.item.highlighted and mint or gold)
+    local card = plan.item or plan.card
+    if card then
+        -- Of a trade that is the only card to take back. Hand cards have their marks.
+        local wrong = plan.wrong or plan.card and plan.cancel
+        if wrong then frame(wrong,scale,red) end
+        frame(card,scale,card.highlighted and mint or gold)
     end
-    if plan.kind=='use' then mark(plan.item,scale,plan.item.highlighted and mint or gold,nil,'bottom') end
-    if plan.shop and plan.card then
-        if plan.cancel then mark(plan.cancel,scale,red) end
-        mark(plan.card,scale,plan.card.highlighted and mint or gold)
-    elseif plan.targets then
-        for i,card in ipairs(G.hand.cards) do
-            local color = colors[plan.marks[card]]
-            if color then mark(card,scale,color,G.hand.cards[i+1]) end
+    if plan.targets then
+        for i,target in ipairs(G.hand.cards) do
+            local color = colors[plan.marks[target]]
+            if color then frame(target,scale,color,G.hand.cards[i+1]) end
         end
     end
-    if plan.node then
-        mark(plan.node,scale,gold,nil,(plan.kind=='use' or plan.pack) and 'right',nil,plan.pack and plan.item)
-    end
+    if plan.node then arrow(plan.node,scale,plan.kind) end
 end
 
 local draw = love.draw
