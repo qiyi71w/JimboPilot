@@ -103,7 +103,7 @@ def main():
         folder = Path(folder)
         shutil.copyfile(args.json, folder / 'json.lua')
         for part in ('rules', 'many', 'full', 'queue', 'journal', 'overflow', 'legacy', 'scores', 'untouched', 'deleted', 'page', 'notice', 'cuts',
-                     'modes', 'plan', 'planCuts', 'decks', 'deal'):
+                     'modes', 'plan', 'asks', 'planCuts', 'decks', 'deal'):
             message = lua.run(HERE / 'results.lua', root, part, folder, '')
             failed += message is not None
             if message:

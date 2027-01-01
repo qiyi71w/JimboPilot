@@ -596,6 +596,47 @@ function parts.plan()
     print('plan ok')
 end
 
+-- A plan that nobody plays is put away as soon as it is full, in the same client too, and a single run leaves it alone.
+-- This is auto.lua itself, which asks.
+function parts.asks()
+    local file = 'JimboPilot/plan-1.jsonl'
+    local function asker()
+        local modes, nothing = plan(), function() end
+        return assert(loadfile(root..'/auto.lua'))({enabled=true,trouble=nothing,plan=function() return {} end,stuck=nothing},
+            {playing=function() return G.STAGE == STAGES.RUN and not G.GAME.win_notified end,visible=function() return true end,request=nothing},
+            {made={player=0,step=0,auto=0}}, {busy=nothing,cancel=nothing}, {onFault=nothing}, modes,
+            {serves=function() return true end}, series, {supported=true})
+    end
+    -- The plan stands in run 1, the client is gone, and the player says nothing.
+    local function found(goal, last)
+        fresh(); local modes = plan(); modes.plan.goal, modes.plan.endless = goal or 1, not goal
+        start(id(1)); act('auto'); save(id(1)); series.begin(); if last then series.finish() end
+        frames(); launch(); local auto = asker(); go(id(1)); assert(auto.asking(),'not asked'); return auto
+    end
+    for label,finish in pairs({won=win,lost=lose,['given up']=function() end}) do
+        for _,last in ipairs({false,true}) do
+            local auto = found(not last and 1 or nil,last); finish(); start(id(2)); frames()
+            assert(not auto.asking() and not auto.answer(true) and not series.plan() and not files[file],label..(last and ': the last one' or ': full')..' is asked about')
+        end
+        local auto = found(2); finish(); start(id(2)); frames()
+        assert(auto.asking() and progress() == 1 and auto.answer(true) and auto.kind() == 'series',label..' before it was full')
+        -- While it is played, it is over only on the page that ends the run.
+        act('auto'); lose(); assert(series.plan() and progress() == 2 and series.complete(true))
+    end
+    -- An interrupted run leaves it open.
+    found(1); saves[1] = nil; launch(); local auto = asker(); start(id(3)); frames(); assert(auto.asking() and progress() == 0)
+
+    -- A single run neither answers nor changes it. It counts if it is a run of the plan, and no other run does.
+    auto = found(2); local text = files[file]
+    assert(auto.start() and auto.kind() == 'auto' and not auto.asking() and files[file] == text,'no single run')
+    assert(auto.stop('ended') and auto.asking() and auto.lines() == 'ended' and files[file] == text); clock = clock+5
+    auto.update(); assert(auto.lines() == '上次的持续运行还没打完','it is not told again')
+    assert(auto.start()); lose(); auto.stop(); start(id(2)); frames(); assert(auto.asking() and progress() == 1 and files[file] == text)
+    assert(auto.start()); act('auto'); lose(); auto.stop(); start(id(3)); frames(); assert(auto.asking() and progress() == 1 and files[file] == text)
+    assert(not auto.start('series') and files[file] == text)
+    print('asks ok')
+end
+
 -- The client ends after each single byte of the plan. It finds the plan as it was or as it became, and never a wrong one.
 -- Whatever else stands in the file is no plan, and is told.
 function parts.planCuts()
@@ -618,6 +659,12 @@ function parts.planCuts()
     for at=1,#good do
         files[file] = good:sub(1,at-1)..'\255'..good:sub(at+1); launch(); plan(); local p = series.plan()
         assert(at == 1 or p == nil and series.trouble(),at); start(id(3)); act('auto')
+    end
+    -- Damage to the last line leaves the one before. Only without the break between them both are lost.
+    good = after[file]
+    for at=#base[file]+1,#good do
+        files[file] = good:sub(1,at-1)..'\255'..good:sub(at+1); launch(); plan(); local p = series.plan()
+        if at == #base[file]+1 then assert(not p and series.trouble()) else assert(p and p.run == id(1) and not series.trouble(),at) end
     end
     for _,text in ipairs({'','\n','{}','[]','null','{"v":2}','\n{"v":1,"id":"0000000000000001","run":"0000000000000001","goal":-1,"seconds":1,"last":false}',
         '\n{"v":1,"id":"0000000000000001","run":"0000000000000001","goal":1.5,"seconds":1,"last":false}','\n{"v":1,"id":"1","run":"0000000000000001","goal":1,"seconds":1,"last":false}',

@@ -295,8 +295,10 @@ local function asks(label,what)
     full.answers(full.through); wait('asks',auto.asking,30); wait('connected',kit.connected,95); kit.advised()
     told('上次的持续运行还没打完',what); says('继续运行'); says('放弃'); shot('asks-'..label)
     quiet(5,'asked'); none(1,'asked'); assert(made()==0 and not auto.on() and plan())
-    -- The keys of full auto do not answer.
-    input('key','F6'); assert(not auto.on()); told('上次的持续运行还没打完','先选“继续运行”或“放弃”'); input('key','F7'); assert(not auto.on()); quiet(1,'keys')
+    -- The keys of full auto do not answer. F6 is for this run alone, and is let go before it does anything.
+    local file=plan(); love.keypressed('f6'); love.keyreleased('f6'); assert(auto.kind()=='auto' and auto.running() and not auto.asking())
+    love.keypressed('f6'); love.keyreleased('f6'); assert(not auto.on()); told('自动已停止'); assert(plan()==file)
+    input('key','F7'); assert(not auto.on()); quiet(1,'keys')
     wait('asks again',function() return select(2,auto.lines())==what end,10)
 end
 local parts={}
@@ -358,6 +360,41 @@ function parts.Kill6()
     kit.run(8); asks('closed','已完成 '..(there and 1 or 0)..'/7 局，从这局接着计')
 end
 function cases.Kill() parts['Kill'..before.part]() end
+
+-- Nobody answers, and the run is ended by hand or by full auto for this run alone.
+local function begun(goal)
+    fates={'slow'}; start(goal); local id=runs[#runs].id
+    wait('two hands',function() return G.STATE==G.STATES.SELECTING_HAND and made()>=3 end,90)
+    wait('saved',function() local text=not G.FILE_HANDLER.run and get_compressed('1/save.jkr'); return text and text:find(id,1,true) end,60)
+    again(before.part+1,{id=id}); kill()
+end
+-- The run that was saved, with one hand left that cannot win.
+local function doomed(what)
+    resume(); assert(G.GAME.jimbopilot==before.id and G.STATE==G.STATES.SELECTING_HAND); G.GAME.current_round.hands_left=1; G.GAME.blind.chips=1e9
+    asks('unanswered-'..before.part,what)
+end
+function parts.Ask1() begun(1) end
+function parts.Ask2()
+    doomed('已完成 0/1 局，接着打这局')
+    kit.toggle(G.hand.cards[1]); press(G.buttons:get_UIE_by_ID('play_button'),function() return G.STATE~=G.STATES.SELECTING_HAND end)
+    ended('lost'); expect('by hand','0 1 0 0'); none(3,'lost by hand')
+    -- It is full, so the next run is not asked about.
+    G.FUNCS.go_to_menu(); kit.menu(); kit.run(8); wait('connected',kit.connected,95); kit.advised(); frames(60)
+    assert(not auto.asking() and not auto.on() and not plan()); told(nil); silent('放弃'); shot('full'); quiet(3,'full')
+    G.FUNCS.go_to_menu(); kit.menu(); begun(3)
+end
+function parts.Ask3()
+    doomed('已完成 0/3 局，接着打这局'); local file=plan()
+    input('key','F6'); assert(auto.kind()=='auto'); ended('lost'); wait('over',function() return not auto.on() end,5)
+    told('本局已打完，自动停止','下一步由你选择'); none(5,'after a single run'); assert(plan()==file and made()>0)
+    -- It counted, and the plan is open. The page of the panel begins a single run too.
+    fates={'slow'}; G.FUNCS.go_to_menu(); kit.menu(); kit.run(8); asks('next','已完成 1/3 局，从这局接着计')
+    open(); frames(2); says('继续运行'); says('放弃'); shot('asked-plan'); click(106,169); frames(2); says('开始自动'); says('持续运行'); shot('asked-auto')
+    click(43,169); assert(auto.kind()=='auto'); frames(2); shot('asked-single'); input('key','F10'); assert(not auto.on() and plan()==file)
+    wait('asks again',function() return auto.lines()=='上次的持续运行还没打完' end,10)
+    kit.tab(60); frames(2); click(43,169); wait('series',function() return auto.mode()=='series' end,5); says('已完成 1/3 局'); input('key','F10'); frames(2); assert(not plan())
+end
+function cases.Ask() parts['Ask'..before.part]() end
 
 -- Without the focus nothing is dealt, and back at it the time begins anew. With the option it goes on.
 function cases.Away()
