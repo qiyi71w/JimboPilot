@@ -13,13 +13,16 @@ local function file(name)
     return function(text) f:write(text,'\n'); f:flush() end
 end
 
--- The commands since the last page, as the next page finds them, and why counts start anew.
+-- The commands since the last page, as the next page finds them, and why counts start anew. What is true is taken
+-- down in the same moment, before anything can change again.
 local entries=file('record.jsonl')
 local read=record.read
+local truth
 function record.read(...)
     local commands=record.commands
     local view,reason=read(...)
     local p=record.page
+    if p then truth(p.n) end
     for _,e in ipairs(commands) do
         entries(page.encode{n=p and p.n or null,command=e.command or null,by=e.by,at=e.at,turned=e.turned,settled=e.settled~=nil})
     end
@@ -28,7 +31,7 @@ end
 
 -- Same looks, different marks: only the judge tells them apart.
 local judge=file('judge.jsonl')
-local function truth(n)
+function truth(n)
     local looks,rows={},{}
     for _,zone in ipairs({'deck','hand','discard'}) do
         for _,card in ipairs(G[zone].cards) do
@@ -62,7 +65,6 @@ function service.send(line)
     local m=JSON.decode(line)
     if m.op=='page' then
         local p=record.page
-        truth(m.n)
         wire(('{"op":"page","n":%d,"game":"%s","command":%s,"counts":%s,"turned":%s,"reason":%s,"state":"%s"}'):format(m.n,m.game,
             service.member(line,'command'),service.member(line,'counts'),service.member(line,'turned'),
             JSON.encode(p.reason or ''),p.view.state))
@@ -398,6 +400,81 @@ function cases.Hurry()
     assert(record.made.step==0)
 end
 
+-- One suit in the whole deck, so that both ways to sort a hand give the same order.
+local function flush()
+    for _,c in ipairs(G.playing_cards) do c:set_base(G.P_CARDS['S_'..c.config.card_key:sub(3)]) end
+end
+local function sortBy(name)
+    input('click',anywhere(name))
+    wait('sorted by '..name,function() return G.hand.config.sort==(name=='sort_hand_suit' and 'suit desc' or 'desc') end)
+end
+-- Another way to sort is a command even if no card changes its place. The same way once more is none.
+function cases.Sort()
+    begin(flush)
+    did('select',selectBlind); did('play 1',play,1)
+    local function played() return JSON.encode(JSON.decode(record.page.counts).played) end
+    local order,was,made,n={unpack(G.hand.cards)},played(),record.made.player,count.page
+    assert(G.hand.config.sort=='desc' and #was>2)
+    for i,x in ipairs({{'sort_hand_suit','sort 1','suit desc'},{'sort_hand_value','sort 0','desc'}}) do
+        local p=did(x[2],sortBy,x[1])
+        assert(p.view.sort_mode==x[3] and record.made.player==made+i and count.page==n+i and played()==was)
+        for k,c in ipairs(order) do assert(G.hand.cards[k]==c) end
+        sortBy(x[1]); frames(40)
+        assert(record.made.player==made+i and count.page==n+i and not record.changed())
+    end
+    drag(G.hand.cards[2],5); wait('moved',function() return count.page==n+3 end)
+    did('sort 0',sortBy,'sort_hand_value')
+end
+
+-- Every way a card can go, by hand and by a single step. The places are those of the card that went.
+function cases.Turns()
+    kit.driven(function() flush(); add('j_joker','j_jolly','j_zany','j_mad') end)
+    local a=asked(); advice(a,{{op='select'}}); advised(); local n=count.page; kit.byHand(); onward(n)
+    local previous='select'
+    local function next() a=asked(n); note('previous',a.previous); assert(a.previous==previous,'asked after '..tostring(a.previous)..', not '..previous) end
+    for _,zone in ipairs({'hand','jokers'}) do
+        for _,by in ipairs({'player','step'}) do
+            for _,way in ipairs({{2,3},{3,2},{1,4},{4,2}}) do
+                next()
+                local from,to=way[1],way[2]
+                local card,made=G[zone].cards[from],record.made[by]
+                advice(a,{{op='move',zone=zone,ref=ref(a,zone,from),anchor=ref(a,zone,to),side=to<from and 'before' or 'after'}}); advised()
+                n=count.page
+                if by=='player' then kit.byHand() else input('key','F9') end
+                onward(n)
+                local p=kit.newest()
+                previous=('move_%s %d %d'):format(zone=='hand' and 'hand' or 'joker',from-1,to-1)
+                note('went',by,previous,p.command)
+                assert(G[zone].cards[to]==card and count.page==n+1 and record.made[by]==made+1)
+                assert(p.command==previous and record.page.command==previous,'taken down as '..tostring(p.command)..', not '..previous)
+            end
+        end
+    end
+    -- The other way to sort, with no card changing its place: words are asked about again, a plan stays and is not.
+    -- The moves have undone each other, so the hand lies sorted by rank again.
+    next(); advice(a,{{op='move',zone='hand',ref=ref(a,'hand',1),anchor=ref(a,'hand',2),side='after'},
+        {op='discard',cards={ref(a,'hand',1)}}}); advised(); assert(guide.manual); n=count.page
+    sortBy('sort_hand_suit'); onward(n); local p=kit.newest(); previous='sort 1'
+    assert(p.command==previous and p.visible.sort_mode=='suit desc' and count.page==n+1)
+    next(); advice(a,{{op='play',cards={ref(a,'hand',1)}}}); advised(); n=count.page
+    local asks=count.ask
+    sortBy('sort_hand_value'); onward(n); p=kit.newest()
+    assert(p.command=='sort 0' and p.visible.sort_mode=='desc'); frames(30)
+    assert(count.page==n+1 and count.ask==asks and guide.plan() and guide.plan().kind=='play')
+    kit.say('page',{game=p.game,n=p.n,counts={kept=true}}); frames(5)
+    -- Two others change places while a card is held: that is no move of one card, and nobody guesses which it was.
+    local native=Card.stop_drag
+    function Card:stop_drag(...)
+        Card.stop_drag=native
+        local row=G.jokers.cards
+        row[3].T.x,row[4].T.x=row[4].T.x,row[3].T.x; row[3],row[4]=row[4],row[3]
+        return native(self,...)
+    end
+    n=count.page; drag(G.jokers.cards[1],2); onward(n); p=kit.newest()
+    note('not guessed',p.command,p.counts,record.page.reason)
+    assert(not p.command and not p.counts and record.page.reason=='unknown')
+end
+
 -- One way to play the same evening twice: every step by hand, or every step by F9. The two records must agree.
 local function evening(how)
     local function go(steps,test)
@@ -510,10 +587,9 @@ function cases.Game()
             speed.request(4)
         end},
         {'sort',n=8,when=inHand,act=function()
-            local first={unpack(G.hand.cards)}
-            local function changed() for i,c in ipairs(first) do if G.hand.cards[i]~=c then return true end end end
-            press(anywhere(G.hand.config.sort=='desc' and 'sort_hand_suit' or 'sort_hand_value'),changed)
-        end,maybe=true},
+            local mode=G.hand.config.sort
+            press(anywhere(mode=='desc' and 'sort_hand_suit' or 'sort_hand_value'),function() return G.hand.config.sort~=mode end)
+        end},
         {'move joker',n=10,when=function() return #G.jokers.cards>1 end,act=function() drag(G.jokers.cards[1],2) end},
         {'discard',n=10,when=function() return inHand() and g.current_round.discards_left>1 end,act=function() discard(low(3)) end},
         {'items',n=8,when=function() return #G.consumeables.cards>1 end,act=function() drag(G.consumeables.cards[1],2) end},
@@ -540,11 +616,7 @@ function cases.Game()
         if idea then
             done[idea[1]]=(done[idea[1]] or 0)+1
             note('idea',idea[1],G.GAME.round,n)
-            if idea.maybe then
-                -- Both orders can be the same.
-                local ok=pcall(idea.act)
-                if not ok then n=-1 end
-            else idea.act() end
+            idea.act()
             if idea.still then n=-1 end
         else
             local plan=guide.plan()

@@ -31,26 +31,49 @@ def check(pages):
     """What is wrong on which page, and the pages that fall short only because their counts started empty.
 
     Counts that start empty in the middle of an ante know nothing of the cards played before, so they can be too low
-    until it ends. The same goes for the hands Loyalty Card did not count. Too high is wrong on any page.
+    until it ends. Of the hands Loyalty Card did not count they then know those since that start, no more and no less,
+    and all of them once it has counted one again.
+    Too high is wrong on any page. What was known of the last pack stays known.
     """
     bad, short = [], []
-    marks = loyal = False
+    marks = packed = False
     ante = None
+    base, card, shown, since = 0, None, None, 0
     for n, told, counts, judge in pages:
         if told['command'] is None and told['counts'] is None:
-            marks = loyal = False
+            marks = packed = False
             ante = judge['ante']
+            if judge['loyalty']:
+                base, card, shown, since = missed(judge), *(judge['loyalty'][k] for k in ('created', 'shown', 'hands'))
+            else:
+                card = None
         marks = marks or judge['ante'] != ante or not any(row['marked'] for row in judge['rows'])
-        loyal = loyal or missed(judge) == 0
         played = {tuple(look): row for look, row in counts['played']}
+        there = {tuple(row['look']) for row in judge['rows']}
+        for look, (_, least, most, _) in played.items():
+            if look not in there and least > 0:
+                bad.append((n, 'played', list(look), 'no such card', (least, most)))
         for row in judge['rows']:
             _, least, most, _ = played.get(tuple(row['look']), (0, 0, 0, 0))
             if not least <= row['marked'] <= most:
                 known = marks or row['marked'] < least
                 (bad if known else short).append((n, 'played', row['look'], row['marked'], (least, most)))
-        if judge['loyalty'] and counts['missed'] % (judge['loyalty']['every'] + 1) != missed(judge):
-            (bad if loyal else short).append((n, 'missed', counts['missed'], missed(judge)))
-        if counts['choices'] is not None and counts['choices'] != judge['pack_choices']:
+        if judge['loyalty']:
+            turn = judge['loyalty']['every'] + 1
+            if judge['loyalty']['created'] != card:
+                card = since = judge['loyalty']['created']
+                base, shown = 0, judge['loyalty']['shown']
+            if judge['loyalty']['shown'] != shown:
+                base, shown = 0, None
+            # The card shows turns only, so a whole turn too many is told by the hands there were.
+            if counts['missed'] > judge['loyalty']['hands'] - since:
+                bad.append((n, 'missed', counts['missed'], 'hands', judge['loyalty']['hands'] - since))
+            elif counts['missed'] % turn != missed(judge):
+                known = counts['missed'] % turn != (missed(judge) - base) % turn
+                (bad if known else short).append((n, 'missed', counts['missed'], missed(judge)))
+        packed = packed or told['state'].endswith('_PACK') or counts['choices'] is not None
+        if counts['choices'] != judge['pack_choices'] and (counts['choices'] is not None or
+                                                           packed and not told['state'].endswith('_PACK')):
             bad.append((n, 'choices', counts['choices'], judge['pack_choices']))
     return bad, sorted({x[0] for x in short})
 
@@ -60,6 +83,7 @@ def audit(run):
     told = {m['n']: m for m in wire if m.get('op') == 'page'}
     answers = {m['n']: m['counts'] for m in wire if m.get('event') == 'page'}
     refused = [m for m in wire if m.get('event') in ('page-error', 'error', 'reject')]
+    silent = [n for n in told if n not in answers]
     bad, short = check((n, m, answers[n], judge[n]) for n, m in told.items() if n in answers)
     empty = [(n, m['reason'], f"ante {judge[n]['ante']} round {judge[n]['round']} {m['state']}") for n, m in told.items()
              if m['command'] is None and m['counts'] is None]
@@ -80,11 +104,13 @@ def audit(run):
     print('  from empty counts', len(empty), *(f'\n    page {n}: {why}, {where}' for n, why, where in empty))
     for m in refused:
         print('  refused', m)
+    if silent:
+        print('  no answer to pages', silent)
     for x in bad[:10]:
         print('  outside', x)
     unsettled = [(e['n'], e['command']) for e in entries if not e['settled']]
     print('  accepted without proof of settling', unsettled)
-    return not bad and not altered and not refused and all(why in ALLOWED for _, why, _ in empty)
+    return not bad and not altered and not refused and not silent and all(why in ALLOWED for _, why, _ in empty)
 
 
 def same(one, two):

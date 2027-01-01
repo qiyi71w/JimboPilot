@@ -28,8 +28,8 @@ PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=
                        Quit=['ready'], Crash=['ready']),
                 A=dict.fromkeys(('Walk', 'Step', 'Sale', 'Empty', 'Other', 'Challenge', 'Endless')) |
                 dict.fromkeys(('Refuse', 'Break', 'Order', 'HangPage', 'HangAsk', 'Words', 'Move', 'Pass'), ['driven']),
-                H=dict.fromkeys(('Game', 'Each', 'Midas', 'Vampire', 'Dna', 'House', 'Psychic', 'Heart', 'Off')) |
-                dict.fromkeys(('Player', 'Step', 'Hurry'), ['driven']))
+                H=dict.fromkeys(('Game', 'Each', 'Midas', 'Vampire', 'Dna', 'House', 'Psychic', 'Heart', 'Off', 'Sort')) |
+                dict.fromkeys(('Player', 'Step', 'Hurry', 'Turns'), ['driven']))
 
 
 def play(window, steps, env):

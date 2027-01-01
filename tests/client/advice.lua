@@ -765,8 +765,7 @@ function cases.Move()
     assert(newest().command=='move_joker 2 0' and count.ask==asks)
     a=asked(n+1)
     assert(a.page==n+2 and count.page==n+2 and count.ask==asks+1 and JimboPilot.record.made.step==2)
-    -- Two neighbours changed places, which is always taken down as the left one going right.
-    assert(sent[#sent-1].command=='move_joker 1 2' and G.jokers.cards[1]==c and G.jokers.cards[2]==b)
+    assert(sent[#sent-1].command=='move_joker 2 1' and G.jokers.cards[1]==c and G.jokers.cards[2]==b)
 end
 
 -- One grant and one turn by hand with the real build, on either platform.

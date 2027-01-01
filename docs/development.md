@@ -167,7 +167,7 @@ run --build "$PACKAGE" A-Words-24 A-Move-24 A-Pass-24
 ```sh
 run --build "$PACKAGE" --limit 9000 H-Game-24
 run --build "$PACKAGE" H-Each-24 H-House-24 H-Midas-24 H-Vampire-24 H-Dna-24 H-Psychic-24 H-Heart-24 H-Off-24
-run --build "$PACKAGE" H-Player-24 H-Step-24 H-Hurry-24
+run --build "$PACKAGE" H-Sort-24 H-Turns-24 H-Player-24 H-Step-24 H-Hurry-24
 python3 tests/counts.py "$RUNS/$GAME_RUN" "$RUNS/$EACH_RUN"
 python3 tests/counts.py --same "$RUNS/$PLAYER_RUN" "$RUNS/$STEP_RUN"
 ```
@@ -179,9 +179,10 @@ python3 tests/counts.py --same "$RUNS/$PLAYER_RUN" "$RUNS/$STEP_RUN"
 - `House`：背面的牌被打出、弃掉、使用消耗牌，包括符印和占卜。`Midas`、`Vampire`、`Dna` 核对改变或复制已打出的牌的小丑牌。
 - `Psychic`、`Heart`：积分卡遇到不允许的牌型，或被停用。
 - `Off`：中途加入、关闭再开启、继续存档。
+- `Sort`：牌序不变、只换排序方式也算一次命令，再点同一种不算。`Turns`：手牌和小丑牌由玩家和单步各向左、向右移一位，再隔位移动，核对记录、页面和 `previous` 中的位置。
 - `Player`、`Step`：同一组动作分别由玩家和单步完成。`Hurry`：移牌、连续操作和页面被拒绝时怎样登记。
 
-`counts.py` 列出见过和没见过的命令、从空计数开始的位置与原因，核对每页的真值是否落在推理包返回的范围内。底注中途从空计数开始后，推理包不知道之前打出过的牌，到下一底注开始前，给出的张数允许低于真值，这些页在 `below it after an empty start` 下逐页列出。其余页面必须在范围内，任何一页都不能高于真值。`--same` 要求两次运行的记录除执行者和时刻外完全相同。
+`counts.py` 列出见过和没见过的命令、从空计数开始的位置与原因，核对每页的真值是否落在推理包返回的范围内。真值在读取页面的同一刻取样。有页面没收到应答、离开卡包后丢了可选数、报出牌组里没有的牌面，或积分卡未计手数不符，都算失败。底注中途从空计数开始后，推理包不知道之前打出过的牌，到下一底注开始前，给出的张数允许低于真值，这些页在 `below it after an empty start` 下逐页列出。其余页面必须在范围内，任何一页都不能高于真值。`--same` 要求两次运行的记录除执行者和时刻外完全相同。
 
 ## 公开页面实机检查
 
