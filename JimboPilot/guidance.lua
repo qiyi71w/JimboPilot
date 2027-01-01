@@ -96,6 +96,9 @@ end
 
 -- A fresh callback is the request token. It authorizes no game operation,
 -- and holds no reference to a native object or to the original observation.
+-- `more` says that the provider may still change its mind: 'open', or
+-- 'rollout' once it thinks about that. With `kept` the action stays the very
+-- same, and only what is told about it is new.
 local function receive(token, result)
     if request ~= token then return false end
     if not current() then return retire() end
@@ -121,11 +124,18 @@ local function receive(token, result)
         if reason then return clear(reason) end
     end
     token.revision = rev
+    if result.kept then
+        if not action then return false end
+        if token.more == 'rollout' then guidance.elapsed = love.timer.getTime()-token.start end
+        token.more = result.more
+        if result.details and action.kind~='discard' then action.details = details(result.details) end
+        return true
+    end
     local a = result.action
     if a == nil then return settle('暂无建议') end
     if type(a) ~= 'table' then return settle('建议不可用') end
     clear('等待就绪')
-    request = token
+    request, token.more = token, result.more
     local reason
     action,reason = bind(a)
     if not action then return settle(reason or '建议不可用') end
@@ -155,6 +165,12 @@ end
 
 function guidance.interrupt()
     if request and not action and not point.answered then clear('已停止') end
+end
+
+-- Whether the advice shown may still be replaced, as the provider puts it. Nothing replaces it once it is being carried
+-- out.
+function guidance.more()
+    return action and not point.started and request.more or nil
 end
 
 -- Why nothing more comes for this table: it was 'answered' without an action, or the advice was 'lost'.
@@ -308,6 +324,8 @@ function guidance.update()
     settled = phase
     if previous ~= phase then return end
     if point then
+        -- Another page ends what was still thought about the last one.
+        request.more = nil
         if scene.record.read(phase) and follow then follow() end
         return
     end

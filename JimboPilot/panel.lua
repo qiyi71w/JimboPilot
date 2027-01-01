@@ -118,6 +118,12 @@ local function button(id,str,x,y,w,tint,disabled)
     return face,y
 end
 
+-- Each press turns to the next strategy of this mode.
+local function strategy(mode,x,y,w)
+    local open=service.rollout
+    button('strategy '..mode,'策略 '..scoreboard.strategies[open and modes[mode].strategy or 'fast'],x,y,w,nil,not open)
+end
+
 -- The cards to be moved before anything else is done.
 local function moving(plan)
     local moves=plan and plan.moves
@@ -240,6 +246,7 @@ local function summary(plan,label)
     if second then text(second,12,141,188,16,paper); return end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
+    elseif guide.more()=='rollout' then text('推演中',12,141,90,16,gold)
     elseif shown(view,3) and (plan or label) and guide.elapsed then
         text(('耗时 %.2f 秒'):format(guide.elapsed),12,141,90,16,grey)
     end
@@ -256,9 +263,10 @@ local function controls()
     button('stop','停止',80,188,52)
     button('close','关闭助手',136,188,66)
     local active=speed.override or 'native'
-    button('1','1×',10,220,50,active==1 and mint,not speed.supported)
-    button('4','4×',64,220,50,active==4 and mint,not speed.supported)
-    button('native','恢复原版',118,220,84,active=='native' and mint,not speed.supported)
+    button('1','1×',10,220,30,active==1 and mint,not speed.supported)
+    button('4','4×',44,220,30,active==4 and mint,not speed.supported)
+    button('native','恢复原版',78,220,58,active=='native' and mint,not speed.supported)
+    strategy(auto.mode(),140,220,62)
     button('minus','缩小',10,252,47,nil,layout.locked or layout.zoom==8)
     text(layout.zoom*10 ..'%',59,265,46,16)
     button('plus','放大',107,252,47,nil,layout.locked or layout.zoom==15)
@@ -425,7 +433,8 @@ function panel.draw(plan,held)
         local message,second,below=guide.enabled and notice(true)
         if guide.enabled and not message then
             message,second,below=words(guide.visible and not plan and not label)
-            message=message or auto.running() and '自动运行  F10 停止' or guide.reason and guide.hint or following(plan)
+            message=message or auto.running() and (guide.more()=='rollout' and '推演中' or '自动运行')..'  F10 停止'
+                or guide.reason and guide.hint or following(plan)
                 or plan and not plan.shop and plan.terms
         end
         -- What to do goes below the reason, also where the box of the decision is what gives the reason.
@@ -457,7 +466,7 @@ function panel.draw(plan,held)
     summary(plan,label)
     if full then
         if page=='controls' then controls()
-        elseif page=='auto' then autopage.draw(text,button,mint,blue,grey)
+        elseif page=='auto' then autopage.draw(text,button,strategy,mint,blue,grey)
         elseif page=='results' then scoreboard.draw(text,button,panel)
         elseif page=='fields' then fieldSettings()
         else details(plan) end

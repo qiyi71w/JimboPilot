@@ -1,7 +1,7 @@
 -- Plays the rest of one run for the player. At each decision it asks step.lua for the same one-time grant that a single
 -- step gets, and it never acts on the table itself. All it may do rests on `session`, which is not written down
 -- anywhere: once that is gone, nothing is left that could act later.
-local guidance, speed, record, step, service, modes = ...
+local guidance, speed, record, step, service, modes, advice = ...
 local now = love.timer.getTime
 -- Seconds without an accepted command or a new page before it stops, and how long a few words stay.
 local STALL, BRIEF = 90, 4
@@ -10,7 +10,8 @@ local SHOWN = 1
 local auto = {}
 -- `held` is why it waits for the player, `away` why it waits for the table to come back. `offer` is the action that
 -- would be next, `since` when it could first be done, and `shown` whether the player could see that it is next. `moved`
--- is when something last went on. The time away from the table, since `left`, does not count.
+-- is when something last went on. The time away from the table and the time of a rollout do not count, so it is pushed on
+-- by what passed since the last look, `seen`.
 local session
 -- What is said after it ended or could not begin.
 local note
@@ -32,6 +33,8 @@ end
 
 function auto.on() return session ~= nil end
 function auto.running() return session ~= nil and not session.held end
+-- Whoever plays now, as modes.lua calls it.
+function auto.mode() return auto.running() and 'auto' or 'manual' end
 function auto.unattended() return modes.auto.unfocused end
 -- Whether nothing will be done until somebody else does something.
 function auto.waiting() return session ~= nil and (session.held or session.away) ~= nil end
@@ -45,10 +48,11 @@ end
 
 local function go()
     local s = session
-    s.held, s.reread, s.moved, s.told = nil, nil, now(), now()+BRIEF
+    s.held, s.reread, s.moved, s.seen, s.told = nil, nil, now(), now(), now()+BRIEF
     enter()
-    -- Advice that is there or on its way still counts.
-    if not step.busy() and not guidance.plan() and guidance.stuck() then guidance.analyze() end
+    -- Advice that is there or on its way still counts, if it was made the way full auto wants it.
+    local serves = advice.serves()
+    if not step.busy() and (not serves or not guidance.plan() and guidance.stuck()) then guidance.analyze() end
 end
 
 -- Why it cannot play now.
@@ -153,19 +157,21 @@ function auto.update()
     -- What ends it here ends it under a menu or without the focus too. Coming back does not ask again.
     if step.unaccepted() then return hold('unclear','结果待确认') end
     if not step.busy() and guidance.stuck() == 'answered' then return hold('none',guidance.reason or guidance.status) end
-    local away = absence()
+    local away, passed = absence(), now()-s.seen
+    s.seen = now()
+    if away or s.away or guidance.more() then s.moved = s.moved+passed end
     if away then
-        if not s.away then s.offer, s.left = nil, now(); step.cancel() end
+        if not s.away then s.offer = nil; step.cancel() end
         s.away = away
         local button = away == 'menu' and unlocked()
         if not button then s.button = nil
-        elseif s.button ~= button then s.button, s.seen = button, now()
-        elseif now()-s.seen >= SHOWN and not G.CONTROLLER.locked and not G.CONTROLLER.locks.frame then button:click() end
+        elseif s.button ~= button then s.button, s.up = button, now()
+        elseif now()-s.up >= SHOWN and not G.CONTROLLER.locked and not G.CONTROLLER.locks.frame then button:click() end
         return
     end
     if s.away then
         -- Whatever was done meanwhile, the table is read again.
-        s.away, s.button, s.moved = nil, nil, s.moved+now()-s.left
+        s.away, s.button = nil, nil
         if not step.busy() then guidance.analyze() end
         return
     end
@@ -183,6 +189,8 @@ function auto.update()
         end
         return
     end
+    -- Advice that may still change is not acted on. A rollout has its own limit.
+    if guidance.more() then s.offer = nil; return end
     if not plan.ready then return end
     -- The player sees what comes before it is done, even without a gap.
     if plan ~= s.offer then s.offer, s.since, s.drew, s.shown = plan, now(), false, false; return end

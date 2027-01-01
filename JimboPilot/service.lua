@@ -5,7 +5,7 @@ local now = love.timer.getTime
 local STARTUP, WINDOW, FAULTS = 90, 600, 3
 local folder = 'JimboPilot/packages/'..record.identity.package
 local platform = jit.os:lower()..'-'..jit.arch
-local service = {protocol=record.protocol}
+local service = {protocol=record.protocol,rollout=record.rollout}
 local handle, deadline, listener, unsupported
 local listeners, faults = {}, {}
 local endings = {closed='推理包意外退出', overlong='推理包应答过长', failed='推理包无法启动'}

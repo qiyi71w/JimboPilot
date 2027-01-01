@@ -11,5 +11,5 @@ return {
     -- The difficulties it may be asked about, from White Stake up. It was trained on Gold Stake only.
     stakes = {'experimental', 'experimental', 'experimental', 'experimental', 'experimental', 'experimental', 'experimental', 'supported'},
     -- Whether players may have it think beyond the immediate advice.
-    rollout = false,
+    rollout = true,
 }

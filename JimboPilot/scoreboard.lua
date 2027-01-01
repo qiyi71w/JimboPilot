@@ -18,6 +18,7 @@ local function name(set,key) return localize{type='name_text',set=set,key=key} e
 local ranges = {{value='launch'},{value=10},{value=50},{value=100}}
 local kinds = {auto='纯自动',mixed='混合',manual='手动'}
 local strategies = {fast='快速',balanced='均衡',deep='深度',mixed='混合策略',none='未记录策略'}
+scoreboard.strategies = strategies
 -- By aspect: what it is called while it is not used, and what a value is called. `entry` is one that has the value.
 local aspects = {
     {id='range',all='全部对局',label=function(v) return v=='launch' and '本次启动' or '最近 '..v..' 局' end},

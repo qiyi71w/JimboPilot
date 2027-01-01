@@ -1,9 +1,11 @@
 -- Advice from the inference package: registers each page, asks about it once and puts the answer into the terms
 -- of guidance. Nothing here acts on the game. Guidance decides whether an answer still applies.
-local guidance, service, page, record = ...
+local guidance, service, page, record, modes = ...
 local now, null = love.timer.getTime, page.null
--- Seconds for a registration, and again for the advice.
-local WAIT = 20
+-- Seconds for a registration, and again for the advice. A rollout may take so much longer than it was given.
+local WAIT, GRACE = 20, 5
+-- Milliseconds for a rollout, from the immediate advice on. Without them there is none.
+local budgets = {balanced=1500,deep=60000}
 -- `strategy` is the one in effect. `point` is what stands behind the newest decision, for the results: the strategy it
 -- was asked with, whether the package itself told that it began a rollout, and the seconds until its newest advice.
 local advice = {strategy='fast'}
@@ -14,7 +16,8 @@ local asks = 0
 -- the page keeps its `counts`, as the text they came in. Pages in `line` are still to be told.
 local held, lost = nil, 'restart'
 local line = {}
--- The question about the newest page. It has an `id` once it was asked.
+-- The question about the newest page. It has an `id` once it was asked. Once it is `told` the immediate advice, it stays
+-- for what a rollout makes of that, until `limit`. What comes later is void, and the question only waits for its end.
 local pending
 -- When the newest message is late; `earlier` the same for one before it, until the package shows a sign of life.
 local due, earlier
@@ -85,7 +88,7 @@ end
 local function answer(p, result)
     p.revision = (p.revision or 0)+1
     result.protocol, result.revision = 1, p.revision
-    p.reply(result)
+    return p.reply(result)
 end
 
 -- Whatever the package calls it, there is no advice for this page and no second question about it.
@@ -135,8 +138,22 @@ local function tell()
     end
 end
 
--- The advice still stands, but the table it is for has a new page.
+-- The strategy goes with whoever plays.
+local function choose()
+    advice.strategy = service.rollout and modes[JimboPilot.auto.mode()].strategy or 'fast'
+end
+
+-- Whether the newest question will do for the one who plays from now on. Not if it was asked with another strategy, or
+-- if the package still thinks about a table that the player has begun to play on.
+function advice.serves()
+    choose()
+    local p = advice.point
+    return not p or p.strategy == advice.strategy and not (pending and pending.limit and not guidance.more())
+end
+
+-- The advice still stands, but the table it is for has a new page. With that the package ends the question.
 function advice.follow()
+    if pending and pending.told then pending = nil end
     line[#line+1] = record.page
     tell()
 end
@@ -156,9 +173,29 @@ end
 
 local function ask(p)
     asks = asks+1
-    p.id, p.point = asks, tostring(p.page.n)
+    p.id, p.point, p.budget = asks, tostring(p.page.n), budgets[advice.point.strategy]
     send({op='ask',game=game,point=p.point,id=p.id,page=p.page.n,targets=p.targets,previous=p.page.previous or null,
-        ready=true,think=false},'推理包给出建议超时')
+        ready=true,think=p.budget ~= nil,budget_ms=p.budget},'推理包给出建议超时')
+end
+
+-- What the package advises now. Advice that is the same as before stays as it is. `more` as in guidance.
+local function advise(p, m, text, more, details)
+    local action = service.member(text,'action')
+    local steps = action and service.member(action,'steps')
+    if p.told and steps == p.steps then
+        if answer(p,{kept=true,more=more,details=details}) then advice.point.seconds = now()-advice.point.start end
+        return
+    end
+    action = translate(p,m.action)
+    if not action then return refuse(p,'action') end
+    if answer(p,{action=action,more=more,details=details}) or not p.told then advice.point.seconds = now()-advice.point.start end
+    p.steps = steps
+end
+
+-- What a rollout came to, in the package's own numbers.
+local function outcome(p, m)
+    if not m.triggered or type(m.ms) ~= 'number' or type(p.ms) ~= 'number' then return end
+    return {seconds=math.floor((m.ms-p.ms)/10+0.5)/100,change=p.steps == p.first and '无' or '推演后改选'}
 end
 
 -- The counts of a page belong to it even if the player has gone on since.
@@ -205,14 +242,24 @@ service.onMessage(function(m, text)
     if not p or not p.id or m.game ~= game or m.id ~= p.id or m.point ~= p.point then return end
     if event == 'error' or event == 'reject' then refuse(p,m.code)
     elseif event == 'immediate' and not p.told then
-        p.told, due = true, nil
-        local action = translate(p,m.action)
-        if action then
-            advice.point.seconds = now()-advice.point.start
-            answer(p,{action=action})
-        else refuse(p,'action') end
+        due = nil
+        if p.budget then
+            p.limit = now()+p.budget/1000
+            due = {at=p.limit+GRACE,reason='推理包推演超时'}
+        end
+        advise(p,m,text,p.budget and 'open')
+        p.told, p.first, p.ms = true, p.steps, m.ms
     elseif event == 'end' then
-        if not p.told then refuse(p,m.reason) else pending = nil end
+        if not p.told then return refuse(p,m.reason) end
+        -- Broken off by whatever ends the question or the package itself. That tells nothing about the advice.
+        if not m.action then return end
+        pending, due = nil, nil
+        if p.limit then advise(p,m,text,nil,outcome(p,m)) end
+    elseif p.limit then
+        if event == 'thinking' then
+            advice.point.rollout = true
+            answer(p,{kept=true,more='rollout'})
+        elseif event == 'update' then advise(p,m,text,'rollout') end
     end
 end)
 
@@ -223,8 +270,13 @@ service.onFault(function()
 end)
 
 function advice.update()
-    local first = earlier or due
-    if first and now() >= first.at then service.fault(first.reason) end
+    choose()
+    local first, p = earlier or due, pending
+    if first and now() >= first.at then service.fault(first.reason)
+    elseif p and p.limit and now() >= p.limit then
+        p.limit = nil
+        answer(p,{kept=true})
+    end
 end
 
 return advice

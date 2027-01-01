@@ -5,12 +5,13 @@ local autopage = {}
 local speeds = {{'native','原版'},{1,'1×'},{4,'4×'}}
 local gaps = {0,0.2,0.5,1,2}
 
--- The panel lends how it writes and how it makes a button.
-function autopage.draw(text, button, mint, blue, grey)
+-- The panel lends how it writes and how it makes a button. `strategy` makes the one for the strategy of a mode.
+function autopage.draw(text, button, strategy, mint, blue, grey)
     local own, running = modes.auto, auto.running()
-    if auto.on() then button('hold',running and '暂停' or '继续',10,156,94,blue,not running and not auto.resumable())
-    else button('mode','开始自动',10,156,94,blue) end
-    button('stop','停止',108,156,94,nil,not auto.on())
+    if auto.on() then button('hold',running and '暂停' or '继续',10,156,66,blue,not running and not auto.resumable())
+    else button('mode','开始自动',10,156,66,blue) end
+    button('stop','停止',80,156,52,nil,not auto.on())
+    strategy('auto',136,156,66)
     text('倍率',10,201,34,16,grey,true)
     for i,choice in ipairs(speeds) do
         button('speed '..choice[1],choice[2],-3+51*i,188,49,own.speed == choice[1] and mint,not JimboPilot.speed.supported)
@@ -34,6 +35,7 @@ function autopage.press(id)
         local what, value = id:match('^(%l+) (.+)$')
         if what == 'gap' then modes.set('auto','gap',tonumber(value))
         elseif what == 'speed' then auto.prefer(tonumber(value) or value)
+        elseif what == 'strategy' then modes.turn(value)
         else return false end
     end
     return true

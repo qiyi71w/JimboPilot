@@ -7,9 +7,9 @@ local guidance = assert(SMODS.load_file('guidance.lua'))(scene, speed, environme
 local record = scene.record
 assert(SMODS.load_file('saved.lua'))(record, scene.page)
 local step = assert(SMODS.load_file('step.lua'))(guidance, speed, record)
-local advice = assert(SMODS.load_file('advice.lua'))(guidance, service, scene.page, record)
 local modes = assert(SMODS.load_file('modes.lua'))()
-local auto = assert(SMODS.load_file('auto.lua'))(guidance, speed, record, step, service, modes)
+local advice = assert(SMODS.load_file('advice.lua'))(guidance, service, scene.page, record, modes)
+local auto = assert(SMODS.load_file('auto.lua'))(guidance, speed, record, step, service, modes, advice)
 local tally = assert(SMODS.load_file('tally.lua'))()
 local results = assert(SMODS.load_file('results.lua'))(record, guidance, advice, service, environment, scene.page.encode)
 JimboPilot = {speed = speed, guidance = guidance, step = step, service = service, page = scene.page, record = record, advice = advice,
