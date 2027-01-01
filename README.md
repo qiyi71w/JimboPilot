@@ -24,6 +24,7 @@ Balatro（小丑牌）的游戏内 AI 助手。它在牌桌上标出建议的操
 
 - [x] 游戏内指引、单步执行和随时接管
 - [x] 显示 JimboMind 的即时建议
+- [x] 记录每局战绩
 - [ ] 全自动模式
 - [ ] 安装包和使用文档
 
@@ -32,6 +33,7 @@ Balatro（小丑牌）的游戏内 AI 助手。它在牌桌上标出建议的操
 ## 文档
 
 - [面板、显示字段和快捷键](docs/features/panel.md)
+- [战绩、筛选和逐局明细](docs/features/results.md)
 - [手动模式、选盲与手牌指引](docs/features/guidance.md)
 - [重排手牌和小丑牌](docs/features/reorder.md)
 - [商店买卖、重掷和离店](docs/features/shop.md)

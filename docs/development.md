@@ -226,6 +226,43 @@ python3 tests/saved.py removed "$RUNS/$WITH_RUN" "$RUNS/$REMOVED_RUN" "$RUNS/$BA
 
 `Bare` 不安装模组，`With` 安装，两者由 `tests/client/bare.lua` 用同一种子走同样的 14 步。`saves.jsonl` 记录每次存档的时机、调用位置和大小，`save*.txt` 列出存档里的每个值。`saved.py saves` 要求调用次数和时机相同；去掉模组的字段和游戏的对象编号后，其余的值也相同；轨道标签的牌型除外，游戏从次序不固定的表里抽取，两次不装模组的运行也会不同；并检查新增内容里没有种子和隐藏信息。`saved.py removed` 核对卸载后的第一次存档起不再带计数、标识不变，装回后从空计数登记第一页。
 
+## 战绩
+
+汇总、筛选、结算规则和写入中断不需要启动游戏：
+
+```sh
+python3 tests/results.py --luajit "$LUAJIT" --json "$CACHE/smods/libs/json/json.lua"
+```
+
+- `sums`：用 301 条构造记录试遍 11,520 种筛选组合，与 Python 另写的一份统计逐项比较。列表里混有写了一半的行和重复的结果。
+- `rules`：每种结束方式、对局类型、决策的推演记录和档案。
+- `many`：两万局的列表能读出，并给出读取和刷新的耗时。
+- `full`：磁盘写满后恢复，没写进去的结果补上，原有内容不变。
+- `cuts`：在写入的每一个字节处中断，再把列表的每一个字节逐个改坏。原有内容逐字节不变，结果不丢失、不重复。
+
+真机使用 `tests/client/results.lua`，玩家的动作与 `H` 共用：
+
+```sh
+run --build "$PACKAGE" --limit 600 G-Ends-24 G-Types-24 G-Look-24
+# 下面三个用例由几个客户端接着跑，直到 evidence/again 不再出现。
+chain() {
+    last=
+    while :; do
+        run --build "$PACKAGE" --limit 600 ${last:+--resume "$last"} "$1" || return
+        last=$(ls -dt "$RUNS/$1"-* | head -1)
+        [ -s "$last/evidence/again" ] || break
+    done
+}
+chain G-Kill-24; chain G-Profile-24; chain G-Fault-24
+```
+
+- `Ends`：重开、另开新局、从主菜单盖掉存档、失败和通关，再打进无尽模式。
+- `Types`：一直关闭、中途开启、全部单步、全部手动、两者都有。
+- `Kill`：出牌后、结算途中强制结束后继续，存档丢失，写到半行时强制结束，复制回来的存档再打一遍。
+- `Profile`：两个档案互不混用，重启后仍在。第二个客户端可以用改过版本号的模组。
+- `Fault`：文件夹不可写和文件损坏。用到 `chmod`，只在 Linux 运行。
+- `Look`：空数据、长列表、筛选和明细在三种窗口大小下的画面。列表是构造的。
+
 ## 公开页面实机检查
 
 ```sh
