@@ -49,6 +49,11 @@ function step.start()
     return true
 end
 
+-- Whether the current grant is for this very action.
+function step.holds(action)
+    return job ~= nil and job.grant.action == action
+end
+
 function step.recheck()
     local ticket = job
     if not ticket then return false end

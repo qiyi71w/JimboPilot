@@ -130,10 +130,9 @@ function pack.bind(point,a)
     else plan.label=(face.rule and '使用' or '选取')..shop.nameOf(card) end
     if face.reason then return nil,plan.label..' '..face.reason end
     if face.rule then
-        local targets,wanted=effect.bind(point,card,face.rule,a.cards)
+        local targets,wanted,right=effect.bind(point,card,face.rule,a.cards)
         if not targets then return end
-        plan.targets,plan.wanted,plan.marks=targets,wanted,{}
-        if face.rule.copyRight then plan.right=targets[a.cards[1]>a.cards[2] and 1 or 2] end
+        plan.targets,plan.wanted,plan.marks,plan.right=targets,wanted,{},right
         plan.warning=effect.warning(face.rule,#targets)
     elseif a.cards~=nil then return
     elseif not buying then plan.warning=shop.terms(face) end

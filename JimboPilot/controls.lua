@@ -46,7 +46,7 @@ local function mark(node,scale,color,neighbor,anchor,move,cover)
     g.pop()
     -- Shop prices occupy the top centre; raised inventory cards can touch
     -- the top of the screen. Keep the badge beside the price and in view.
-    if not move and not anchor and G.STATE==G.STATES.SHOP and node.area
+    if not move and not anchor and node.area
         and (node.area==G.shop_jokers or node.area==G.shop_booster or node.area==G.jokers or node.area==G.consumeables) then
         x=x-w/2+10*scale
         y=math.max(y,h/2+25*scale)
@@ -90,11 +90,12 @@ local function mark(node,scale,color,neighbor,anchor,move,cover)
 end
 
 local function markers(plan,scale)
-    if plan.kind=='reorder' then
-        if plan.ready then
-            local cards=plan.list.area.cards
-            mark(plan.card,scale,gold,cards[plan.from+1],nil,plan)
-            mark(cards[plan.to],scale,mint,cards[plan.to+1],nil,plan)
+    local moves=plan.moves
+    if moves and not moves.done then
+        if moves.ready then
+            local cards=moves.cards
+            mark(moves.card,scale,gold,cards[moves.from+1],nil,moves)
+            mark(cards[moves.to],scale,mint,cards[moves.to+1],nil,moves)
         end
         return
     end

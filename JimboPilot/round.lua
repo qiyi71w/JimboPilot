@@ -1,6 +1,13 @@
-local record = ...
+local shop, record = ...
 local round = {}
 local executor = {}
+
+-- The Boss is drawn again from the prompt beside the board, whichever blind is next.
+local REROLL = {gate='reroll_boss_button'}
+local function rerollButton()
+    local box = G.blind_prompt_box
+    if box and not box.REMOVED and box.UIRoot then return shop.locate(box.UIRoot,REROLL,box.states.visible) end
+end
 
 local function clickable(node)
     return node.UIBox.states.collide.can and node.states.click.can and node.states.collide.can and not node.under_overlay
@@ -83,6 +90,7 @@ function round.capture(point)
     point.tag = point.skip and point.skip.config.ref_table
     point.tagKey, point.orbital = publicTag(point.tag), orbital(point.tag)
     point.skips = g.skips or 0
+    point.reroll_boss, point.rerolled = rerollButton() or nil, r.boss_rerolled
 end
 
 function round.current(point)
@@ -94,7 +102,8 @@ function round.current(point)
             and point.board.alignment.offset.y == G.ROOM.T.y+15 then return false end
         return point.payout == g.current_round.dollars and point.score == g.chips
     end
-    if point.skips ~= (g.skips or 0) or point.blindAnte ~= r.blind_ante or point.scaling ~= g.starting_params.ante_scaling
+    if point.skips ~= (g.skips or 0) or point.rerolled ~= r.boss_rerolled
+        or point.blindAnte ~= r.blind_ante or point.scaling ~= g.starting_params.ante_scaling
         or point.tagKey ~= publicTag(point.tag) or point.orbital ~= orbital(point.tag) then return false end
     for name,choice in pairs(point.choices) do
         if choice.state ~= r.blind_states[name] or choice.key ~= r.blind_choices[name]
@@ -112,7 +121,16 @@ function round.validate(point)
 end
 
 function round.owns(kind)
-    return kind == 'select' or kind == 'skip' or kind == 'cash'
+    return kind == 'select' or kind == 'skip' or kind == 'cash' or kind == 'reroll_boss'
+end
+
+local function reroll(point)
+    local unlimited = G.GAME.used_vouchers.v_retcon
+    local label = localize('b_reroll_boss')..' $10'
+    local reason = not point.reroll_boss and '没有重掷资格' or point.rerolled and not unlimited and '本底注已重掷'
+        or not shop.affordable(10) and '余额不足'
+    if reason then return nil,label..' '..reason end
+    return {kind='reroll_boss',label=label,terms=unlimited and '重掷次数不限' or '本底注仅可重掷 1 次',executor=executor}
 end
 
 function round.bind(point,a)
@@ -120,6 +138,7 @@ function round.bind(point,a)
     if point.cash then
         if a.kind ~= 'cash' or a.blind ~= nil and a.blind ~= point.blind then return end
         label = localize('b_cash_out')..' '..localize('$')..format_ui_value(point.payout)
+    elseif a.kind == 'reroll_boss' then return reroll(point)
     elseif a.blind == point.blind then
         if a.kind == 'select' then label = '选择'..point.name
         elseif a.kind == 'skip' and point.skip then
@@ -134,6 +153,10 @@ end
 
 function round.refresh(point,action,ready)
     local node = point[action.kind]
+    if action.kind == 'reroll_boss' then
+        if rerollButton() ~= node then return '重掷按钮已失效' end
+        ready = ready and node.config.button
+    end
     action.ready = ready and not point.pressed and clickable(node)
     action.node = action.ready and node or nil
 end

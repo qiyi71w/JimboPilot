@@ -107,9 +107,21 @@ local function button(id,str,x,y,w,tint,disabled)
     return face,y
 end
 
+-- The cards to be moved before anything else is done.
+local function moving(plan)
+    local moves=plan and plan.moves
+    return moves and not moves.done and moves
+end
+
+-- A single step goes on after the moves. Say with what, before it is granted.
+local function following(plan)
+    if moving(plan) and plan.final then return '移好后'..plan.label..(plan.terms and '  '..plan.terms or '') end
+end
+
 local function decision(plan,label)
     box(10,64,192,38,well)
-    if plan and (plan.kind=='select' or plan.kind=='skip' or plan.kind=='cash') and not plan.ready then
+    local moves=moving(plan)
+    if plan and not moves and not plan.ready and (plan.kind=='select' or plan.kind=='skip' or plan.kind=='cash' or plan.kind=='reroll_boss') then
         label,plan=plan.label,nil
     end
     if not plan then
@@ -125,13 +137,13 @@ local function decision(plan,label)
             text(guide.reason,16,92,180,15,grey)
         else
             local waiting=status=='等待就绪' or status=='等待建议' or status=='正在启动推理包'
-            text(status,16,83,180,17,guide.manual and paper or waiting and grey or gold)
+            text(status,16,83,180,17,waiting and grey or gold)
         end
-    elseif plan.kind=='reorder' then
-        text(plan.label,16,83,70,17,paper,true)
-        local prompt=plan.ready and (plan.from..(plan.from<plan.to and ' 右移至 ' or ' 左移至 ')..plan.to) or '等待就绪'
-        text(prompt,87,83,75,16,plan.ready and grey or gold)
-        if plan.steps[2] then text(plan.index..'/'..#plan.steps,164,83,32,16) end
+    elseif moves then
+        text(moves.label,16,83,70,17,paper,true)
+        local prompt=moves.ready and (moves.from..(moves.from<moves.to and ' 右移至 ' or ' 左移至 ')..moves.to) or '等待就绪'
+        text(prompt,87,83,75,16,moves.ready and grey or gold)
+        if moves.steps[2] then text(moves.index..'/'..#moves.steps,164,83,32,16) end
     elseif plan.pack or plan.shop or plan.kind=='use' then
         local prompt,color='确认',mint
         if not plan.ready then prompt,color='等待',gold
@@ -180,16 +192,17 @@ local function summary(plan,label)
         text(('%02d:%02d'):format(math.floor(seconds/60),seconds%60),142,52,58,17)
     end
     decision(plan,label)
-    local message=notice()
+    local message,after=notice(),following(plan)
     if not message then
         if guide.saveFailed or layout.failed then message='设置未保存'
-        elseif plan and plan.shop then message=plan.terms end
+        elseif plan and not after then message=plan.terms end
     end
     if message then text(message,12,118,188,16,gold)
+    elseif after then text(after,12,118,188,16,paper)
     elseif guide.hint then text(guide.hint,12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
-    elseif shown(view,3) and (plan or label or guide.manual) and guide.elapsed then
+    elseif shown(view,3) and (plan or label) and guide.elapsed then
         text(('耗时 %.2f 秒'):format(guide.elapsed),12,141,90,16,grey)
     end
     if shown(view,5) then
@@ -238,7 +251,6 @@ local function rows(d)
             i=j
         end
     end
-    for i,line in ipairs(d.lines or {}) do lines[i]=line end
     if d.score then add('评分 '..d.score) end
     if d.simulations then add('推演 '..d.simulations..' 次') end
     if d.seconds then add('推演耗时 '..d.seconds..' 秒') end
@@ -252,14 +264,14 @@ end
 local pages=setmetatable({},{__mode='k'})
 -- Where the next click goes, for a table without markers. The status names
 -- the places of a card to be moved.
-local buttons={select='b_select',skip='b_skip_blind',cash='b_cash_out',open='b_open',pass='b_skip',use='b_use'}
+local buttons={select='b_select',skip='b_skip_blind',cash='b_cash_out',open='b_open',pass='b_skip',use='b_use',reroll_boss='b_reroll_boss'}
 local function direction(plan)
-    if not plan.ready or plan.kind=='reorder' then return end
+    if not plan.ready or moving(plan) then return end
     local card=plan.cancel or plan.pick
     if card then
         local area=card.area
         local unit=area==G.hand and '张手牌' or area==G.jokers and '张小丑牌' or area==G.consumeables and '张消耗牌'
-            or area==G.shop_booster and '个卡包' or area==G.pack_cards and '张包内牌' or '件商品'
+            or area==G.shop_booster and '个卡包' or area==G.shop_vouchers and '张优惠券' or area==G.pack_cards and '张包内牌' or '件商品'
         for i,c in ipairs(area.cards) do
             if c==card then return (plan.cancel and '取消选择' or '选择')..'第 '..i..' '..unit end
         end
@@ -270,7 +282,7 @@ local function direction(plan)
 end
 
 local function details(plan)
-    local d=plan and plan.details or guide.manual
+    local d=plan and plan.details
     if not d then
         local where=plan and not guide.visible and direction(plan)
         if where then text(where,12,197,188,17) end
@@ -317,8 +329,7 @@ function panel.draw(plan,held)
     hover,down=panel.hit(love.mouse.getPosition()),held
     used=0
     left,top,scale=position()
-    local warning=plan and plan.warning
-    if plan and plan.shop and (hidden or notice() or guide.saveFailed or layout.failed) then warning=plan.terms end
+    local warning=plan and (plan.warning or plan.shop and (hidden or notice() or guide.saveFailed or layout.failed) and plan.terms)
     if warning and (not hidden or guide.visible) then
         local w,h=g.getDimensions()
         local u=layout.unit()
@@ -344,7 +355,8 @@ function panel.draw(plan,held)
     g.translate(left,top); g.scale(scale)
     if not guide.enabled or hidden then
         button(guide.enabled and 'restore' or 'open',guide.enabled and '显示面板' or '开启助手',0,0,110,blue)
-        local message=guide.enabled and (notice(true) or guide.reason and guide.hint)
+        local message=guide.enabled and (notice(true) or guide.reason and guide.hint or following(plan)
+            or plan and not plan.shop and plan.terms)
         if message then
             local top=guide.visible and -78 or -40
             area('body',-86,top,192,32)

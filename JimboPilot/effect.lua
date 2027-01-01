@@ -83,12 +83,18 @@ function effect.bind(point,card,rule,slots)
         if not target or wanted[target] or not eligible(point,card,target) then return end
         targets[i],wanted[target] = target,true
     end
+    -- Which one lies on the right once the cards have been moved.
+    local right
+    if rule.copyRight then
+        local row = point.moves and point.moves.rows.hand
+        for _,target in ipairs(row and row.order or point.areas.hand) do if wanted[target] then right = target end end
+    end
     if rule.max>0 then
         for _,target in ipairs(point.areas.hand) do
             if target.ability.forced_selection and not wanted[target] then return end
         end
     end
-    return targets,wanted
+    return targets,wanted,right
 end
 
 function effect.selection(plan)

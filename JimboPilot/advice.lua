@@ -19,11 +19,11 @@ local pending
 -- When the newest message is late; `earlier` the same for one before it, until the package shows a sign of life.
 local due, earlier
 
--- What the package calls a command, and what guidance calls it. Without a `kind` it can only be put into words.
+-- What the package calls a command, and what guidance calls it.
 local commands = {
     select={kind='select'}, skip={kind='skip'}, cash_out={kind='cash'}, end_shop={kind='leave'}, reroll={kind='reroll'},
-    skip_pack={kind='pass'}, play={kind='play'}, discard={kind='discard'}, reroll_boss={},
-    buy={kind='buy',zone='shop_jokers'}, buy_use={zone='shop_jokers'}, redeem={zone='shop_vouchers'},
+    skip_pack={kind='pass'}, play={kind='play'}, discard={kind='discard'}, reroll_boss={kind='reroll_boss'},
+    buy={kind='buy',zone='shop_jokers'}, buy_use={kind='buy_use',zone='shop_jokers'}, redeem={kind='redeem',zone='shop_vouchers'},
     open={kind='open',zone='shop_booster'}, pick={kind='pick',zone='pack_cards'}, use={kind='use',zone='consumables'},
     sell_joker={kind='sell',zone='jokers'}, sell_consumable={kind='sell',zone='consumables'}}
 
@@ -31,49 +31,12 @@ local function find(row, ref)
     for i,other in ipairs(row) do if other == ref then return i end end
 end
 
-local ranks = {[11]='Jack',[12]='Queen',[13]='King',[14]='Ace'}
-local function name(face)
-    if face.unknown then return '背面牌' end
-    if face.rank then
-        return localize(face.suit,'suits_singular')..localize(ranks[face.rank] or tostring(face.rank),'ranks')
-    end
-    local set, key = face.ability.set, face.key
-    -- Pack art variants share one localized name in the Other collection.
-    if set == 'Booster' then set, key = 'Other', key:sub(1,-3) end
-    return localize{type='name_text',set=set,key=key}
-end
-
-local function say(op, face, view)
-    local card = face and name(face)
-    if op == 'select' then return '选择盲注'
-    elseif op == 'skip' then return localize('b_skip_blind')
-    elseif op == 'cash_out' then return localize('b_cash_out')
-    elseif op == 'end_shop' then return '离开商店'
-    elseif op == 'reroll' then return '重掷 $'..view.reroll_cost
-    elseif op == 'skip_pack' then return '跳过卡包'
-    elseif op == 'play' then return '出牌'
-    elseif op == 'discard' then return '弃牌'
-    elseif op == 'reroll_boss' then return localize('b_reroll_boss')..' $10'
-    elseif op == 'buy' then return '购买'..card..' $'..face.cost
-    elseif op == 'buy_use' then return '购买并使用'..card..' $'..face.cost
-    elseif op == 'redeem' then return '兑换'..card..' $'..face.cost
-    elseif op == 'open' then return '打开'..card..' $'..face.cost
-    elseif op == 'use' or op == 'pick' and (face.ability.set == 'Tarot' or face.ability.set == 'Planet'
-        or face.ability.set == 'Spectral') then return '使用'..card
-    elseif op == 'pick' then return '选取'..card end
-    return '售出'..card..' +$'..face.sell_cost
-end
-
--- Places count from 1 in the order the row has at that step: the page's own, then what each move leaves.
+-- Cards go by their places on the page, whatever moves before they are needed. Only `to` is a place in the order that
+-- the moves so far have left.
 local function translate(p, answer)
     local steps = type(answer) == 'table' and answer.steps
     if type(steps) ~= 'table' then return end
     local rows, moves = {}, {}
-    local function row(zone)
-        if not rows[zone] and p.targets[zone] then rows[zone] = {unpack(p.targets[zone])} end
-        return rows[zone] or {}
-    end
-    local function face(zone, ref) return p.view[zone][find(p.targets[zone],ref)] end
     local last
     for i,step in ipairs(steps) do
         if type(step) ~= 'table' then return end
@@ -81,58 +44,34 @@ local function translate(p, answer)
         if step.op ~= 'move' then last = step; break end
         local zone = step.zone
         if zone ~= 'hand' and zone ~= 'jokers' then return end
-        local list = row(zone)
-        local from, to = find(list,step.ref), find(list,step.anchor)
+        local row = rows[zone] or {unpack(p.targets[zone])}
+        rows[zone] = row
+        local from, to = find(row,step.ref), find(row,step.anchor)
         if not from or not to or from == to or step.side ~= (to < from and 'before' or 'after') then return end
-        table.insert(list,to,table.remove(list,from))
-        moves[i] = {zone=zone,ref=step.ref,from=from,to=to}
+        table.insert(row,to,table.remove(row,from))
+        moves[i] = {area=zone,card=find(p.targets[zone],step.ref),to=to}
     end
-
-    if not last then
-        local area, list = moves[1] and moves[1].zone, {}
-        for i,m in ipairs(moves) do
-            if m.zone ~= area then return end
-            list[i] = {card=find(p.targets[area],m.ref),to=m.to}
-        end
-        return area and {action={kind='reorder',area=area,moves=list}}
-    end
+    if not moves[1] then moves = nil end
+    if not last then return moves and {kind='reorder',moves=moves} end
     local command = commands[last.op]
     if not command then return end
-    local zone = command.zone
-    local slot = zone and find(row(zone),last.ref)
-    if zone and not slot then return end
-    local cards
+    local kind, zone = command.kind, command.zone
+    local action = {kind=kind,moves=moves}
     if last.cards ~= nil then
         if type(last.cards) ~= 'table' then return end
         for i,ref in ipairs(last.cards) do
-            cards = cards or {}
-            cards[i] = find(row('hand'),ref)
-            if not cards[i] then return end
+            action.cards = action.cards or {}
+            action.cards[i] = find(p.targets.hand,ref)
+            if not action.cards[i] then return end
         end
     end
-    local kind = command.kind
-    -- Guidance can lead a sale only through the shop.
-    if kind and not moves[1] and (kind ~= 'sell' or p.view.state == 'SHOP') then
-        local action = {kind=kind,cards=cards}
-        if kind == 'select' or kind == 'skip' then action.blind = p.view.blind_on_deck
-        elseif kind == 'use' then action.item = slot
-        else action.slot = slot end
-        if kind == 'buy' or kind == 'sell' then action.area = zone == 'consumables' and 'consumeables' or zone end
-        return {action=action}
-    end
-
-    local text = say(last.op,zone and face(zone,last.ref),p.view)
-    if not moves[1] then return {manual={label=text}} end
-    -- One step to a row of the details page. Only cards that lie face down need to be told apart by their place.
-    local lines = {}
-    for i,m in ipairs(moves) do
-        local card = face(m.zone,m.ref)
-        local called = card.unknown and (m.zone == 'hand' and '背面手牌' or '背面小丑牌') or name(card)
-        lines[i] = i..'. '..called..' 第 '..m.from..'→'..m.to..' 位'
-    end
-    if cards then table.sort(cards) end
-    lines[#lines+1] = (#moves+1)..'. '..text..(cards and '：第 '..table.concat(cards,'、')..' 张' or '')
-    return {manual={label='先移 '..#moves..' 张牌，再'..text,lines=lines}}
+    if zone then
+        local slot = find(p.targets[zone],last.ref)
+        if not slot then return end
+        if kind == 'use' then action.item = slot
+        else action.slot, action.area = slot, zone == 'consumables' and 'consumeables' or zone end
+    elseif kind == 'select' or kind == 'skip' then action.blind = p.view.blind_on_deck end
+    return action
 end
 
 -- `counts` is text of the package's own. It goes back as it came.
@@ -227,8 +166,8 @@ service.onMessage(function(m, text)
     if event == 'error' or event == 'reject' then refuse(p,m.code)
     elseif event == 'immediate' and not p.told then
         p.told, due = true, nil
-        local result = translate(p,m.action)
-        if result then answer(p,result) else refuse(p,'action') end
+        local action = translate(p,m.action)
+        if action then answer(p,{action=action}) else refuse(p,'action') end
     elseif event == 'end' then
         if not p.told then refuse(p,m.reason) else pending = nil end
     end
