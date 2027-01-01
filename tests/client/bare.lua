@@ -115,7 +115,9 @@ local function decide()
     elseif G.STATE==s.SELECTING_HAND then
         doing='play'
         if G.GAME.current_round.hands_played>0 then G.GAME.blind.chips=1 end
-        raise(G.hand.cards[1]); click(find(G.buttons,'play_cards_from_highlighted'))
+        -- Five cards, or the Boss would not count them.
+        for i=1,5 do raise(G.hand.cards[i]) end
+        click(find(G.buttons,'play_cards_from_highlighted'))
     elseif G.STATE==s.ROUND_EVAL then doing='cash out'; click(anywhere('cash_out'))
     elseif G.STATE==s.SHOP then
         visits=visits+1
@@ -135,6 +137,7 @@ local co=coroutine.create(function()
     note('client',jit.os,G.VERSION,pilot and 'with' or 'without')
     local path=G.SETTINGS.profile..'/save.jkr'
     local saved=get_compressed(path)
+    local first=saved and not G.P_CENTERS.j_throwback.unlocked
     if saved then
         doing='continue'
         -- The game's own reader, without the safeguards that the loader adds to it.
@@ -147,10 +150,11 @@ local co=coroutine.create(function()
         G.FUNCS.start_run(nil,{stake=8,seed=os.getenv('PROBE_SEED')})
     end
     wait('run',function() return G.STAGE==G.STAGES.RUN and not G.screenwipe end)
-    for _=1,40 do
-        local node=G.OVERLAY_MENU and find(G.OVERLAY_MENU,'continue_unlock')
-        if node then node:click() end
-        frames(1)
+    if first then
+        -- To go on with a saved run unlocks a joker the first time. Its card is put up piece by piece.
+        wait('unlocked',function() return G.OVERLAY_MENU and find(G.OVERLAY_MENU,'continue_unlock') end); frames(60)
+        find(G.OVERLAY_MENU,'continue_unlock'):click()
+        wait('closed',function() return not G.OVERLAY_MENU end)
     end
     for _=1,14 do settled(); decide() end
     settled()

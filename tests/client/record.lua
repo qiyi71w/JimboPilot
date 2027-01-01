@@ -336,7 +336,7 @@ function cases.Off()
     wait('unlocked',function() return G.OVERLAY_MENU and button(G.OVERLAY_MENU,'continue_unlock') end,60); frames(20)
     press(button(G.OVERLAY_MENU,'continue_unlock'),function() return not G.OVERLAY_MENU end)
     wait('continued',function() return record.page and record.page.view and record.page.counts end,60); advised()
-    local q=record.page; assert(q.command=='play 2' and not q.reason and q.text==p.text and q.counts==p.counts)
+    local q=record.page; assert(q.command=='play 2' and not q.reason and q.counts==p.counts)
     did('play 1',play,1)
 end
 

@@ -83,7 +83,8 @@ def saves(bare, runs):
         mine = rows(run, 'saves.jsonl')
         seed = json.loads((Path(run) / 'evidence/trial.json').read_text(encoding='utf-8'))['seed']
         other = [(a, b) for a, b in zip(base, mine) if any(a[k] != b[k] for k in when)]
-        raw, packed, differ, hidden = [], [], [], []
+        # The game draws the hands of the Orbital Tag from a list in no fixed order: they differ between two bare runs, too.
+        raw, packed, differ, hidden, drawn = [], [], [], [], []
         for i, row in enumerate(mine, 1):
             if not row['written']:
                 continue
@@ -97,10 +98,12 @@ def saves(bare, runs):
                 differ.append((i, 'unknown fields', kinds))
             rest, others = ({line.partition('=')[0]: line for line in text if not re.match(r'/JimboPilot/|/GAME/jimbopilot=', line)
                              and not CLOCKS.search(line)} for text in (lines, others))
-            differ += [(i, rest.get(k), others.get(k)) for k in sorted(set(rest) | set(others)) if rest.get(k) != others.get(k)]
+            for k in sorted(set(rest) | set(others)):
+                if rest.get(k) != others.get(k):
+                    (drawn if k.startswith('/GAME/orbital_choices/') else differ).append((i, rest.get(k), others.get(k)))
         same = len(mine) == len(base) and not other
         print(f'{Path(run).name}: calls {len(mine)}, saved {sum(row["written"] for row in mine)}, same moments {same}, '
-              f'other values {len(differ)}, hidden facts {len(hidden)}')
+              f'other values {len(differ)}, hidden facts {len(hidden)}, other hands for the Orbital Tag {len(drawn)}')
         if raw:
             share = [100 * more / whole for more, whole in packed]
             print(f'  added to the file, packed: {min(x for x, _ in packed)}..{max(x for x, _ in packed)} bytes, {min(share):.0f}..{max(share):.0f}% '

@@ -210,12 +210,14 @@ python3 tests/saved.py steps "$RUNS/$WHOLE_RUN" "$RUNS/$MENU_RUN" "$RUNS/$KILL_R
 ```sh
 run --build "$PACKAGE" R-Bare-24 R-With-24
 python3 tests/saved.py saves "$RUNS/$BARE_RUN" "$RUNS/$WITH_RUN"
-# 卸载后继续打，再装回来。
+# 卸载后继续打，与从未装过的存档对照，再装回来。
+run --build "$PACKAGE" --resume "$RUNS/$BARE_RUN" R-Bare-24
 run --build "$PACKAGE" --resume "$RUNS/$WITH_RUN" R-Bare-24
-run --build "$PACKAGE" --resume "$RUNS/$BARE_RUN2" R-With-24
+python3 tests/saved.py saves "$RUNS/$BARE_AGAIN" "$RUNS/$REMOVED_RUN"
+run --build "$PACKAGE" --resume "$RUNS/$REMOVED_RUN" R-With-24
 ```
 
-`Bare` 不安装模组，`With` 安装，两者由 `tests/client/bare.lua` 用同一种子走同样的 14 步。`saves.jsonl` 记录每次存档的时机、调用位置和大小，`save*.txt` 列出存档里的每个值。`saved.py saves` 要求调用次数和时机相同；去掉模组的字段和游戏的对象编号后，其余的值也相同；并检查新增内容里没有种子和隐藏信息。
+`Bare` 不安装模组，`With` 安装，两者由 `tests/client/bare.lua` 用同一种子走同样的 14 步。`saves.jsonl` 记录每次存档的时机、调用位置和大小，`save*.txt` 列出存档里的每个值。`saved.py saves` 要求调用次数和时机相同；去掉模组的字段和游戏的对象编号后，其余的值也相同；轨道标签的牌型除外，游戏从次序不固定的表里抽取，两次不装模组的运行也会不同；并检查新增内容里没有种子和隐藏信息。
 
 ## 公开页面实机检查
 
