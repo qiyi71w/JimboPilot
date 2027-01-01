@@ -314,6 +314,21 @@ local function footer(y)
     box(180,t+14,2,5,face,1)
 end
 
+-- Results that could not be written are told wherever the panel itself does not stand, below the place of its button.
+local function unsaved()
+    box(-86,34,192,32,well)
+    text(scoreboard.unsaved(),-82,50,184,16,gold)
+end
+function panel.drawAway()
+    if not scoreboard.unsaved() then return end
+    local w,h=g.getDimensions()
+    local u=layout.unit()
+    g.push('all'); g.origin(); g.setShader()
+    g.translate(w-118*u,h/2-18*u); g.scale(u)
+    unsaved()
+    g.pop()
+end
+
 function panel.draw(plan,held)
     if not starts[G.GAME] then starts[G.GAME]=love.timer.getTime() end
     local label=not plan and guide.waitingLabel()
@@ -355,11 +370,12 @@ function panel.draw(plan,held)
             box(-86,top,192,32,well)
             text(message,-82,top+16,184,16,gold)
         end
+        if scoreboard.unsaved() then area('body',-86,34,192,32); unsaved() end
         if guide.enabled and guide.visible then
             area('body',-86,-44,192,38)
             g.translate(-96,-108)
             decision(plan,label)
-        elseif guide.saveFailed then text('设置未保存',0,47,110,16,gold) end
+        elseif guide.saveFailed then text('设置未保存',0,scoreboard.unsaved() and 83 or 47,110,16,gold) end
         return
     end
     local h=height()

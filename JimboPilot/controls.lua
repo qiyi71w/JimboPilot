@@ -120,7 +120,7 @@ end
 local draw = love.draw
 function love.draw()
     draw()
-    if not speed.visible() then panel.cancelDrag(); return end
+    if not speed.visible() then panel.cancelDrag(); panel.drawAway(); return end
     g.push('all')
     g.origin(); g.setShader()
     local plan = guidance.plan()
