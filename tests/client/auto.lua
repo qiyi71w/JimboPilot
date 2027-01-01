@@ -226,6 +226,53 @@ local function cuts(rate)
 end
 for _,rate in ipairs({1,4}) do cases['Cuts'..rate]=function() cuts(rate) end end
 
+-- Everything else that ends or halts it, each with a grant that is out and about to play.
+function cases.Keys()
+    inHand(); setting(0,4); follow(one)
+    local function granted()
+        gate.at,gate.blocked=committing,nil
+        if not auto.running() then on() end
+        return hold(committing)
+    end
+    local function dead(job,spent,label)
+        free(); stale(job); quiet(1.5,label); stale(job)
+        assert(kit.spent()==spent and not auto.running())
+    end
+    local function play() local n=made(); wait('plays',function() return made()>n end,60) end
+    local job,spent=granted(),kit.spent()
+    input('key','F7'); assert(auto.on()); dead(job,spent,'paused with a grant')
+    input('key','F7'); play(); stale(job)
+    job,spent=granted(),kit.spent()
+    input('key','F6'); assert(not auto.on()); dead(job,spent,'F6 with a grant')
+    job,spent=granted(),kit.spent()
+    input('key','F8'); assert(not auto.on() and not guide.enabled); dead(job,spent,'closed with a grant')
+    guide.toggle(); wait('advice',kit.answered); on(); play(); stale(job)
+    -- The package refuses the page that follows the first move of an action. The rest of the action is off. It is asked
+    -- once more about the table as it is, refuses that too, and then it is for the player to go on.
+    wait('between',function() return not step.busy() end,60)
+    policy=function(a) mute=true; return compound(a) end
+    job=hold(function() local m=guide.plan() and guide.plan().moves; return m and m.index==2 and not record.changed() end)
+    wait('page of the move',function() return newest().op=='page' and newest().n==record.page.n end)
+    spent=kit.spent()
+    local pages,n=count.page,made()
+    kit.say('page-error',{game=newest().game,n=newest().n,code='invalid'})
+    wait('sent anew',function() return count.page>pages end); free(); stale(job); assert(made()==n)
+    kit.say('page-error',{game=newest().game,n=newest().n,code='invalid'})
+    wait('held',function() return auto.on() and not auto.running() end); dead(job,spent,'page refused'); assert(made()==n)
+    told('推理包未能分析（invalid）'); shot('page-refused')
+    mute,policy=false,one; input('key','F7'); play(); stale(job)
+    job,spent=granted(),kit.spent()
+    G.FUNCS.go_to_menu(); wait('main menu',function() return G.STAGE==G.STAGES.MAIN_MENU end,60)
+    assert(not auto.on()); free(); stale(job); kit.menu()
+    policy=function() return {{op='select'}} end
+    kit.run(8); wait('advice',kit.answered); stale(job); quiet(2,'another run'); assert(not auto.on())
+    job=granted()
+    local game=G.GAME
+    G.FUNCS.start_run(nil,{stake=8,seed=os.getenv('PROBE_SEED')}); wait('anew',function() return G.GAME~=game and G.STATE==G.STATES.BLIND_SELECT and speed.ready() end,60)
+    free(); stale(job); wait('advice',kit.answered); stale(job); quiet(2,'begun anew')
+    assert(not auto.on() and G.STATE==G.STATES.BLIND_SELECT)
+end
+
 -- The table is out of reach for a while. Back at it, the table is read again and it goes on by itself, unless the
 -- player has paused.
 function cases.Away()
@@ -285,8 +332,7 @@ function cases.Away()
     -- Everything else that ends it under a menu.
     between(); menu(true); input('key','F10'); assert(not auto.on()); menu(false); quiet(2,'stopped under a menu')
     on(); going('once more'); between(); input('key','F8'); assert(not guide.enabled and not auto.on()); quiet(2,'closed')
-    input('key','F8'); frames(4)
-    if not guide.enabled then guide.toggle() end
+    guide.toggle()
     quiet(2,'opened again'); assert(not auto.on())
     wait('advice',kit.answered); on(); going('opened')
     between(); G.FUNCS.go_to_menu(); wait('main menu',function() return G.STAGE==G.STAGES.MAIN_MENU end,60); assert(not auto.on())

@@ -388,7 +388,7 @@ done
 `JimboPilot.auto` 只接受玩家的授权，其他模块只读状态。`on()` 表示会话还在，`running()` 表示正在代打，`waiting()` 表示在等玩家或等牌桌恢复。`start()`、`pause()`、`resume()` 返回是否接受，`stop(原因)` 立即结束会话。`prefer(倍率)` 只改自动的倍率，`pace(倍率)` 改当前操作者的倍率。`lines()` 返回原因和玩家现在能做的事。`step.start('auto')` 只由 `auto.lua` 调用。
 
 ```sh
-run --build "$PACKAGE" --limit 900 F-{Away,Wait,Fault,Unclear,Unlock,Begin,Win,Loss,Drop,Look}-24
+run --build "$PACKAGE" --limit 900 F-{Keys,Away,Wait,Fault,Unclear,Unlock,Begin,Win,Loss,Drop,Look}-24
 for sample in 1-24 4-24 4-12; do
     run --build "$PACKAGE" --limit 900 --jobs 1 F-Cuts"$sample"
 done
@@ -399,6 +399,7 @@ run --build "$PACKAGE" --limit 3600 F-Play-24
 `F` 使用 `tests/client/advice.lua` 和 `tests/client/auto.lua`，两个平台都能运行。`Play`、`Loss`、`Drop` 用正式包，其余用假包。输入来自窗口。`timing` 的 `command` 行是游戏接受的命令和执行者，`quiet` 行表示这段时间内没有任何新动作，`stopped` 行记录切点、保留的移动、提交次数和实际帧率。
 
 - `Cuts`：每次决策是移小丑牌、移手牌、出三张牌。依次在动作间隔、两次移动之间、提交前、最后复核后、游戏回调返回时和受理后停下，分别按 F10 和点牌。受理前停下必须零提交，受理后只结算一次。每次都重放旧任务；对同一目标重新授权后，旧任务仍然无效，新授权只提交一次。窗口为 640×360。
+- `Keys`：授权已经签发、即将提交时，依次按 F7、F6、F8，回主菜单，重开新局。每次零提交，旧任务之后一直无效。另在第一次移动之后让推理包拒绝新页面，后面的动作必须取消；重新登记再被拒绝时，停下等玩家。
 - `Away`：菜单和失焦各在动作之间、移动途中出现一次，返回后重新读取并自动继续。玩家按 F7 暂停后，这些都不能让它恢复。再打开“失焦继续”核对不停。最后检查菜单中按 F10、F8 关闭后重开、回主菜单和重开新局。Windows 的隐藏桌面没有焦点，改用最小化；Linux 的私有显示没有窗口管理器，只测失焦。
 - `Wait`：登记和询问各悬置一次，核对画面持续更新、F10 当帧撤权、迟到结果不引出动作。
 - `Fault`：断流三次，穿插没有建议的局面。每次都停在等待玩家，计数沿用，单步可用，按 F7 才继续。
