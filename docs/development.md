@@ -149,7 +149,7 @@ run --build "$PACKAGE" P-Silent-24 P-Half-24 P-Long-24 P-Exit-24 P-Step-24
 ```sh
 run --build "$PACKAGE" --limit 900 A-Walk-24
 run --build "$PACKAGE" --limit 900 A-Stakes-24
-run --build "$PACKAGE" A-Step-24 A-Sale-24 A-Empty-24 A-Challenge-24 A-Endless-24
+run --build "$PACKAGE" A-Step-24 A-Cut-24 A-Sale-24 A-Empty-24 A-Challenge-24 A-Endless-24
 run --build "$PACKAGE" A-Refuse-24 A-Order-24 A-Break-24 A-HangPage-24 A-HangAsk-24
 run --build "$PACKAGE" A-Words-24 A-Move-24 A-Pass-24
 ```
@@ -160,6 +160,7 @@ run --build "$PACKAGE" A-Words-24 A-Move-24 A-Pass-24
 - Step 单步一次，再手动一次。Sale 用五张弱小丑牌换来先卖后买的建议，只应售出一张。Empty 在超级幻灵包里用掉火祭，手牌清空后没有建议，由玩家跳过。Challenge、Endless 检查挑战和无尽中不发送消息，手动操作正常。
 - Stakes 从白注到金注各开一局，核对选盲和第一手都有建议，单步执行一次。对照 `stake*` 截图：金注没有标记，其余难度在精简、完整、隐藏面板和窄窗口中各有一处“实验性”。
 - Refuse 逐一给出登记和询问的错误、没有动作的结束和无法识别的动作。每次核对提示、零提交，以及改变选牌后不再询问。Order 给出顺序颠倒、重复、不属于当前局面和玩家操作之后才到的答复，还在授权后撤回建议。
+- Cut 让正式包在授权后、提交后各退出一次，并在提交前用选牌和 F10 接管。提交前都不应有动作，提交后只结算一次。
 - Break 分别在授权后、登记中、询问中和提交后断流。HangPage、HangAsk 实际等满 20 秒，期间按 F10；HangPage 中玩家继续操作，期限不变。
 - Words 检查只有文字的建议、先卖后买和各种面板尺寸，Move 检查单纯的重排，Pass 检查跳过按钮停稳前没有指引。
 

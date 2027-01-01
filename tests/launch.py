@@ -26,7 +26,7 @@ from install import install
 # None for the real one, nothing if there is no package.
 PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=['half'], Long=['long'], Exit=['exit', 'exit', 'exit', 'ready'],
                        Quit=['ready'], Crash=['ready']),
-                A=dict.fromkeys(('Walk', 'Step', 'Sale', 'Empty', 'Stakes', 'Challenge', 'Endless')) |
+                A=dict.fromkeys(('Walk', 'Step', 'Sale', 'Empty', 'Stakes', 'Cut', 'Challenge', 'Endless')) |
                 dict.fromkeys(('Refuse', 'Break', 'Order', 'HangPage', 'HangAsk', 'Words', 'Move', 'Pass'), ['driven']),
                 H=dict.fromkeys(('Game', 'Each', 'Midas', 'Vampire', 'Dna', 'House', 'Psychic', 'Heart', 'Off', 'Sort')) |
                 dict.fromkeys(('Player', 'Step', 'Hurry', 'Turns'), ['driven']))

@@ -442,16 +442,19 @@ end
 
 -- The stream ends at each stage. A grant ends with it, before the package is replaced.
 local broken
-local function breaks(label,reason)
+local function noteFault(reason)
+    broken={reason=reason,step=step.status,plan=guide.plan(),frame=frame}; note('fault',reason,step.status)
+end
+local function breaks(label,real)
     local n=count.page
     broken=nil
-    line('exit')
+    if real then assert(service.send('{"v":1,"op":"quit"}')) else line('exit') end
     wait('broken '..label,function() return broken end)
     assert(broken.reason=='推理包意外退出' and broken.step~='单步执行' and not broken.plan)
     return n
 end
 function cases.Break()
-    service.onFault(function(reason) broken={reason=reason,step=step.status,plan=guide.plan(),frame=frame}; note('fault',reason,step.status) end)
+    service.onFault(noteFault)
     driven()
     local a=asked()
     advice(a,{{op='select'}}); advised()
@@ -477,6 +480,34 @@ function cases.Break()
     assert(G.GAME.round==1 and submitted==spent+1)
     wait('restarted',connected,60); advice(asked(count.page-1),{{op='play',cards={'hand:1'}}}); advised()
     frames(30); assert(submitted==spent+1)
+end
+
+-- The same with the real package, which leaves when it is told to: taken over or cut off before the click nothing is
+-- submitted, cut off after it the hand counts once.
+function cases.Cut()
+    service.onFault(noteFault)
+    run(8); wait('connected',connected,95); advised()
+    local n=count.page
+    press(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'),function() return G.GAME.round==1 end); onward(n)
+    local round=G.GAME.current_round
+    local before,spent
+    local function grant()
+        assert(advised()); before,spent=facts(),submitted
+        holding=true; input('key','F9'); wait('held',function() return held end); assert(step.status=='单步执行')
+    end
+    local function late(label)
+        assert(step.status=='已停止')
+        holding=false; held.due=0; step.wake(held); held=nil; frames(20); untouched(before,spent,label); assert(byStep==0)
+    end
+    grant(); toggle(G.hand.cards[1]); late('taken over by a card'); toggle(G.hand.cards[1])
+    grant(); input('key','F10'); late('stopped')
+    grant(); n=breaks('with a grant',true); assert(broken.step=='已停止' and not guide.plan()); late('broken grant')
+    wait('restarted',connected,60); onward(n); advised(); untouched(before,spent,'after the restart'); assert(not step.status)
+    local turns=round.hands_left+round.discards_left
+    input('key','F9'); wait('dispatched',function() return byStep==1 end); n=breaks('after the click',true)
+    wait('restarted',connected,60); onward(n); advised(); frames(60)
+    assert(submitted==spent+1 and byStep==1 and not step.pending and round.hands_left+round.discards_left==turns-1)
+    shot('recovered')
 end
 
 local function hang(asking)
