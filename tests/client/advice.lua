@@ -777,9 +777,9 @@ end
 
 -- Route H plays by itself and looks at what the record makes of it. Route R breaks that off and goes on. Route E goes
 -- through the actions that spend for good or take several steps. Route F lets full auto play and has the package think
--- for longer. Route G ends runs in every way and looks at the results.
+-- for longer. Route G ends runs in every way and looks at the results. Route N plays one run after the other.
 local route=os.getenv('PROBE_ROUTE')
-if route=='H' or route=='R' or route=='E' or route=='F' or route=='G' then
+if route=='H' or route=='R' or route=='E' or route=='F' or route=='G' or route=='N' then
     local kit={note=note,save=save,wait=wait,frames=frames,shot=shot,
         input=input,send=function(event) clicks=clicks+1; send(clicks,event) end,center=center,still=still,press=press,toggle=toggle,
         button=button,anywhere=anywhere,drag=drag,byHand=byHand,byKey=byKey,answered=answered,detailed=detailed,resize=resize,
@@ -798,6 +798,7 @@ if route=='H' or route=='R' or route=='E' or route=='F' or route=='G' then
     local function load(name,...) return assert(loadfile(os.getenv('HOME')..'/probe/'..name..'.lua'))(cases,kit,...) end
     if route=='E' then load('actions')
     elseif route=='F' then load('rollout',load('auto'))
+    elseif route=='N' then load('series',load('auto'))
     else
         local hands=load('record')
         if route=='R' then load('saved',hands) elseif route=='G' then load('results',hands) end

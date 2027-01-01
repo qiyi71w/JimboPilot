@@ -143,7 +143,7 @@ for i=1,60 do
 end
 local function setting(gap,rate)
     modes.set('auto','gap',gap)
-    if rate then auto.prefer(rate) end
+    if rate then auto.prefer(rate,'auto') end
 end
 local function screens(label)
     shot(label)
@@ -861,4 +861,7 @@ end
 -- For rollout.lua.
 return {gate=gate,modes=modes,ways=ways,menu=menu,inHand=inHand,on=on,calm=calm,told=told,quiet=quiet,made=made,setting=setting,
     whole=whole,current=current,done=function() return done[#done] end,count=function() return #done end,question=function() return question end,
-    silent=function(on) mute=on end}
+    silent=function(on) mute=on end,
+    -- The scripted package answers every question this way from now on. Nil leaves them open.
+    answers=function(f) scripted=true; policy=f; if f and current() then answer(f) end end,
+    through=through,one=one,stale=stale,hold=hold,free=free,committing=committing}

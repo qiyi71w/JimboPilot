@@ -28,6 +28,11 @@ function disk.remove(path)
     files[path] = nil
     return true
 end
+function disk.write(path, text)
+    if full then return false end
+    files[path] = text
+    return true
+end
 function disk.append(path, text)
     if short then
         files[path] = (files[path] or '')..text:sub(1,short)
@@ -432,7 +437,7 @@ function parts.notice()
         local function ended() if case == 'result' then return '本局已打完','下一步由你选择' end end
         local function no() return false end
         love.mouse, love.event, love.draw, Controller = {getPosition=function() return 0,0 end}, {}, function() end, {}
-        JimboPilot = {step={},auto={lines=ended,aside=ended,on=no,running=no,waiting=no,drawn=no}}
+        JimboPilot = {step={},auto={lines=ended,aside=ended,on=no,running=no,waiting=no,drawn=no,between=no,asking=no,kind=no},series={trouble=no}}
         love.keypressed, love.window = function() end, {hasFocus=function() return true end}
         SMODS = {load_file=function(name) return loadfile(root..'/'..name) end}
         G.LANG = {font={FONT={getWidth=function() return 100 end,getHeight=function() return 16 end}}}
@@ -508,6 +513,185 @@ function parts.cuts()
         start(id(4)); act(); lose(); assert(files[list]:sub(1,#was) == was,'rewritten')
     end
     print(('cuts ok: ended after each of %d bytes, %d with the result kept'):format(tried,kept))
+end
+
+-- The settings of each way to play. What an older version wrote is read, and nothing of it is lost by a change.
+function parts.modes()
+    fresh()
+    local function load() return assert(loadfile(root..'/modes.lua'))() end
+    files['jimbopilot-modes'] = 'auto 1 2.5 01101 1\nstrategy auto deep\nstrategy manual fast\n'
+    local m = load()
+    assert(m.series.speed == 4 and m.series.gap == 0 and m.series.strategy == 'balanced' and m.series.fields == '11111' and not m.series.unfocused)
+    assert(m.plan.goal == 5 and not m.plan.endless and m.plan.deck == 'same' and m.plan.rest == 3 and m.plan.extra == 0 and not m.plan.warned)
+    m.set('series','gap',0.2); m.set('series','speed','native'); m.set('series','fields','10111'); m.turn('series')
+    m.set('plan','goal',12); m.set('plan','endless',true); m.set('plan','deck','random'); m.set('plan','rest',0); m.set('plan','extra',7); m.set('plan','warned',true)
+    for _=1,2 do
+        m = load()
+        assert(m.auto.speed == 1 and m.auto.gap == 2.5 and m.auto.fields == '01101' and m.auto.unfocused and m.auto.strategy == 'deep' and m.manual.strategy == 'fast')
+        assert(m.series.speed == 'native' and m.series.gap == 0.2 and m.series.fields == '10111' and m.series.strategy == 'deep')
+        assert(m.plan.goal == 12 and m.plan.endless and m.plan.deck == 'random' and m.plan.rest == 0 and m.plan.extra == 7 and m.plan.warned)
+        m.turn('manual'); m.turn('manual'); m.turn('manual')
+    end
+    m.set('plan','goal',0); assert(m.plan.goal == 1); m.set('plan','goal',1e6); assert(m.plan.goal == 999)
+    m.set('plan','rest',-1); assert(m.plan.rest == 0); m.set('plan','rest',100); assert(m.plan.rest == 60)
+    files['jimbopilot-modes'] = 'plan 0 0 same 3 0 0\nplan 5 0 other 3 0 0\nplan x\nseries 9 0 11111 0\nplan 7 0 same 61 0 0\n'
+    m = load(); assert(m.plan.goal == 5 and m.plan.deck == 'same' and m.plan.rest == 3 and m.series.speed == 4)
+    print('modes ok')
+end
+
+-- The plan as auto.lua uses it. Its file is JimboPilot/plan-N.jsonl.
+local series, accepted
+local function plan()
+    local modes = assert(loadfile(root..'/modes.lua'))()
+    accepted = {true,true,true,true,true,true,true,true}
+    love.math = {newRandomGenerator=function(...)
+        math.randomseed(os.clock()*1e6)
+        return {random=function(_,a,b) if b then return math.floor(a+math.random()*(b-a)) end return math.random(a) end}
+    end}
+    series = assert(loadfile(root..'/series.lua'))(results,tally,modes,{accepts=function(stake) return accepted[stake] ~= nil end},encode)
+    return modes
+end
+local function progress() assert(series.plan(),'no plan'); local s = series.sum(); return s.won+s.lost end
+function parts.plan()
+    -- Begun in the run at hand. What is done comes from the results, and a run without a winner does not count.
+    fresh(); local modes = plan(); assert(not series.plan()); modes.plan.goal = 3
+    start(id(1)); act('auto'); save(id(1)); series.begin(); frames(); assert(series.plan().run == id(1) and progress() == 0 and series.progress() == '已完成 0/3 局')
+    win(); assert(progress() == 1 and not series.complete(true)); start(id(2)); series.join(); act('auto'); save(id(2)); frames()
+    clock = clock+61; series.tick(90); series.tick(30)
+    -- The client is gone. The plan is there, with the run it stood in, and nobody has the permission.
+    launch(); plan(); local p = series.plan(); assert(p and p.run == id(2) and p.goal == 3 and progress() == 1 and p.seconds >= 60)
+    go(id(2)); series.join(); act('auto'); saves[1] = nil; launch(); plan(); frames(); assert(progress() == 1,'an interrupted run was counted')
+    start(id(3)); series.join(); act('auto'); lose(); assert(progress() == 2 and not series.complete(true))
+    start(id(4)); series.join(); act('auto'); lose(); assert(progress() == 3 and series.complete(true) and series.progress() == '已完成 3/3 局')
+    -- It ended before the plan was put away. There is nothing left to ask.
+    launch(); plan(); assert(not series.plan() and not files['JimboPilot/plan-1.jsonl'])
+
+    -- No other run and no other plan counts for it.
+    start(id(5)); act('auto'); lose(); start(id(6)); series.begin(); act('auto'); frames(); assert(progress() == 0)
+    lose(); assert(progress() == 1); series.drop(); assert(not series.plan() and not files['JimboPilot/plan-1.jsonl']); launch(); plan(); assert(not series.plan())
+    assert(#tally.select(results.entries(),{range='series'}) == 1)
+
+    -- It is said of a run that is already written down as soon as it can be, and not with its next change.
+    start(id(7)); act('auto'); save(id(7)); frames(); series.begin(); frames(1); launch(); plan()
+    assert(#tally.select(results.entries(),{range='series'}) == 1 and tally.select(results.entries(),{range='series'})[1].id == id(7),'not written at once')
+    assert(series.plan()); series.drop()
+
+    -- Without an end, and ended after this run.
+    modes = plan(); modes.plan.endless = true; start(id(10)); series.begin(); act('auto'); lose(); assert(not series.complete(true) and series.progress() == '已完成 1 局')
+    start(id(8)); series.join(); act('auto'); save(id(8)); series.finish(); assert(series.plan().last and series.complete(true) and not series.complete())
+    series.finish(); assert(not series.complete(true)); series.finish()
+    launch(); plan(); assert(series.plan() and series.plan().last); go(id(8)); act('auto'); lose(); launch(); plan(); assert(not series.plan())
+
+    -- Each profile has its own, and a deleted one takes it along.
+    start(id(9)); series.begin(); act('auto'); save(id(9)); menu(); G.SETTINGS.profile = 2; frames(); assert(not series.plan())
+    launch(2); plan(); assert(not series.plan()); launch(1); plan(); assert(series.plan()); menu(); delete(1); assert(not series.plan() and not files['JimboPilot/plan-1.jsonl'])
+
+    -- It cannot be written. Everything else goes on, and it is written later.
+    fresh(); plan(); start(id(1)); full = true; series.begin(); act('auto'); assert(series.plan() and series.trouble()); lose(); assert(progress() == 1)
+    full = false; clock = clock+6; frames(); series.tick(1); assert(not series.trouble()); save(id(2)); launch(); plan(); assert(series.plan() and progress() == 1)
+    -- It cannot be removed for a while.
+    local remove = disk.remove
+    disk.remove = function(path) return not path:find('plan') and remove(path) end; series.drop(); assert(not series.plan()); disk.remove = remove
+    clock = clock+6; series.update(); assert(not files['JimboPilot/plan-1.jsonl'])
+    print('plan ok')
+end
+
+-- The client ends after each single byte of the plan. It finds the plan as it was or as it became, and never a wrong one.
+-- Whatever else stands in the file is no plan, and is told.
+function parts.planCuts()
+    local file = 'JimboPilot/plan-1.jsonl'
+    fresh(); plan(); start(id(1)); act('auto'); series.begin(); frames(); win()
+    local base = {}
+    for k,v in pairs(files) do base[k] = v end
+    start(id(2)); series.join(); frames(); local after = {}
+    for k,v in pairs(files) do after[k] = v end
+    local old, new = 0, 0
+    for at=#base[file],#after[file] do
+        files = {}
+        for k,v in pairs(after) do files[k] = v end
+        files[file] = after[file]:sub(1,at); save(id(2)); launch(); plan()
+        local p = series.plan(); assert(p and progress() == 1 and not series.trouble(),at)
+        if p.run == id(1) then old = old+1 else assert(p.run == id(2)); new = new+1 end
+    end
+    assert(old > 50 and new > 0)
+    local good = base[file]
+    for at=1,#good do
+        files[file] = good:sub(1,at-1)..'\255'..good:sub(at+1); launch(); plan(); local p = series.plan()
+        assert(at == 1 or p == nil and series.trouble(),at); start(id(3)); act('auto')
+    end
+    for _,text in ipairs({'','\n','{}','[]','null','{"v":2}','\n{"v":1,"id":"0000000000000001","run":"0000000000000001","goal":-1,"seconds":1,"last":false}',
+        '\n{"v":1,"id":"0000000000000001","run":"0000000000000001","goal":1.5,"seconds":1,"last":false}','\n{"v":1,"id":"1","run":"0000000000000001","goal":1,"seconds":1,"last":false}',
+        '\n{"v":1,"id":"0000000000000001","run":7,"goal":1,"seconds":1,"last":false}','\n{"v":1,"id":"0000000000000001","run":"0000000000000001","goal":1,"seconds":1e999,"last":false}'}) do
+        files[file] = text; launch(); plan(); assert(not series.plan() and series.trouble() == '持续计划读不出，已忽略',text)
+        start(id(4)); series.begin(); assert(series.plan() and not series.trouble()); launch(); plan(); assert(series.plan(),'not readable after '..text)
+    end
+    print(('planCuts ok: %d lengths with the plan before, %d with the one after'):format(old,new))
+end
+
+-- Which deck and difficulty come next. The highest one that the profile has reached, whether the package knows it or not.
+function parts.decks()
+    fresh(); local modes = plan()
+    G.P_CENTER_POOLS = {Stake={},Back={{key='b_red',unlocked=true},{key='b_blue',unlocked=true},{key='b_nebula',unlocked=false},{key='b_green',unlocked=true}}}
+    for i=1,8 do G.P_CENTER_POOLS.Stake[i] = {key='s'..i,applied_stakes=i > 1 and {'s'..i-1} or {}} end
+    -- As Steamodded has it.
+    SMODS = {check_applied_stakes=function(stake,deck)
+        for _,key in ipairs(stake.applied_stakes) do if not deck.wins_by_key[key] then return false end end
+        return true
+    end}
+    G.PROFILES[1] = {deck_usage={b_red={wins_by_key={s1=1,s2=1,s3=1}},b_blue={wins_by_key={}}}}
+    start(id(1)); G.GAME.stake = 6
+    local deck, stake, good = series.choose(); assert(deck.key == 'b_red' and stake == 6 and good,'the run before')
+    accepted[6] = nil; deck, stake, good = series.choose(); assert(stake == 6 and not good)
+    modes.plan.deck = 'random'
+    local seen, wanted = {}, {b_red=4,b_blue=1,b_green=1}
+    for _=1,200 do deck, stake, good = series.choose(); assert(wanted[deck.key] == stake and good,deck.key); seen[deck.key] = true end
+    assert(seen.b_red and seen.b_blue and seen.b_green)
+    -- One draw, no second one: a deck that cannot be played is what came out.
+    accepted[4] = nil; local n, draw = 0, series.draw
+    function series.draw(list) n = n+1; assert(#list == 3); return list[1] end
+    deck, stake, good = series.choose(); assert(deck.key == 'b_red' and stake == 4 and not good and n == 1)
+    local missing = series.missing(); assert(#missing == 1 and missing[1].key == 'b_red')
+    series.draw = draw; G.PROFILES[1].all_unlocked = true; accepted[4] = true
+    deck, stake = series.choose(); assert(stake == 8); assert(#series.missing() == 0)
+    print('decks ok')
+end
+
+-- The game deals in steps of its own. Until the run before is gone, whoever takes the permission back stops it, and the
+-- page it was on is as before. After that there is one new run, and no second one.
+function parts.deal()
+    local queue, dealt, deleted, begun
+    local function setup()
+        fresh(); queue, dealt, deleted, begun = {}, 0, 0, 0
+        function Back(center) return {name=center.key} end
+        local begin = Game.start_run
+        function Game.start_run(self,args) begin(self,{name=args.name or id(2)}); dealt = dealt+1 end
+        function Game.delete_run() deleted = deleted+1 end
+        G.E_MANAGER = {queues={base={'cash','row'},other={}}}
+        local game = setmetatable({},{__index=function(_,key) return Game[key] end})
+        function G.FUNCS.start_run(_,args)
+            G.E_MANAGER.queues.base = {}
+            queue[#queue+1] = function() game:delete_run() end
+            queue[#queue+1] = function() game:start_run(args) end
+        end
+        plan(); start(id(1)); dealt = 0
+    end
+    local function step() if queue[1] then table.remove(queue,1)() end end
+    for at=0,2 do
+        setup(); local back = {name='was'}; G.GAME.viewed_back = back
+        series.deal({key='b_blue'},3,function() begun = begun+1; assert(G.GAME.jimbopilot == id(2)) end)
+        assert(G.GAME.viewed_back.name == 'b_blue')
+        for _=1,at do step() end
+        series.revoke(); step(); step(); step()
+        if at == 2 then assert(dealt == 1 and begun == 1 and deleted == 1)
+        else
+            assert(dealt == 0 and begun == 0 and deleted == 0 and G.GAME.jimbopilot == id(1),('after %d: dealt %d, begun %d, deleted %d'):format(at,dealt,begun,deleted))
+            assert(G.GAME.viewed_back == back and table.concat(G.E_MANAGER.queues.base,' ') == 'cash row')
+            -- The next one is a new one. What the player does by himself is none of its business.
+            series.deal({key='b_red'},8,function() begun = begun+1 end); step(); step(); assert(dealt == 1 and begun == 1 and deleted == 1)
+            G.FUNCS.start_run(nil,{stake=1}); step(); step(); assert(dealt == 2 and begun == 1 and deleted == 2)
+        end
+    end
+    print('deal ok')
 end
 
 parts[part]()

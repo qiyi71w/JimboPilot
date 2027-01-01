@@ -1,4 +1,5 @@
-"""Check the results without the game: the sums against a count of their own, the rules, full disks and broken writes."""
+"""Check the results and the plan of continuous play without the game: the sums against a count of their own, the rules,
+full disks and broken writes."""
 import argparse
 import itertools
 import json
@@ -25,7 +26,7 @@ def entry(dice, number):
                 rollouts=dice.randint(0, 9), made={k: dice.randint(0, 3) for k in dice.sample(('player', 'step', 'auto'), dice.randint(0, 3))},
                 strategies={k: dice.randint(0, 2) for k in dice.sample(STRATEGIES, dice.randint(0, 2))},
                 packages=dice.sample(PACKAGES, dice.choice((0, 1, 1, 1, 2))), result=dice.choice(('win', 'win', 'loss', 'loss', 'broken')),
-                **(dict(joined=True) if dice.random() < .2 else {}))
+                **(dict(joined=True) if dice.random() < .2 else {}), **(dict(plan=f'{number // 40:016x}') if dice.random() < .7 else {}))
 
 
 def traits(e):
@@ -67,14 +68,17 @@ def sums(lua, folder, root):
     (folder / 'open').write_text('301')
     rows = [(e, traits(e)) for e in [*done, playing]]
     values = {k: [None, *dict.fromkeys(t[k] for _, t in rows)] for k in rows[0][1]}
-    filters = [dict(zip(('range', *values), combo)) for combo in itertools.product((None, 'launch', 10, 50, 100), *values.values())]
+    filters = [dict(zip(('range', *values), combo)) for combo in itertools.product((None, 'launch', 'series', 10, 50, 100), *values.values())]
+    # The newest continuous run is that of the newest entry which belongs to one.
+    newest = [e['plan'] for e, _ in rows if 'plan' in e][-1]
     (folder / 'filters').write_text('\n'.join(json.dumps({k: v for k, v in f.items() if v is not None}) for f in filters))
     message = lua.run(HERE / 'results.lua', root, 'sums', folder, folder / 'out')
     if message:
         return message
     wrong = 0
     for f, line in zip(filters, (folder / 'out').read_text().splitlines(), strict=True):
-        found = [e for e, t in rows if all(f[k] in (None, t[k]) for k in values) and (f['range'] != 'launch' or e['seed'] == 'HERE')]
+        found = [e for e, t in rows if all(f[k] in (None, t[k]) for k in values) and (f['range'] != 'launch' or e['seed'] == 'HERE')
+                 and (f['range'] != 'series' or e.get('plan') == newest)]
         if isinstance(f['range'], int):
             found = found[-f['range']:]
         expected = ' '.join(map(str, count(found)))
@@ -98,7 +102,8 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         shutil.copyfile(args.json, folder / 'json.lua')
-        for part in ('rules', 'many', 'full', 'queue', 'journal', 'overflow', 'legacy', 'scores', 'untouched', 'deleted', 'page', 'notice', 'cuts'):
+        for part in ('rules', 'many', 'full', 'queue', 'journal', 'overflow', 'legacy', 'scores', 'untouched', 'deleted', 'page', 'notice', 'cuts',
+                     'modes', 'plan', 'planCuts', 'decks', 'deal'):
             message = lua.run(HERE / 'results.lua', root, part, folder, '')
             failed += message is not None
             if message:
