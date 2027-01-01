@@ -517,6 +517,40 @@ run --build "$PACKAGE" --limit 3600 N-Play-24
 - `Look`：各状态和设置页在三种窗口大小下的画面。
 - `Play`：正式包打完一局，第二局执行 25 个命令后停。核对两局的战绩、设置和进度。
 
+## 整局运行
+
+`Z` 让正式包从首个决策打到胜负，开始之后没有任何输入。对局都在金注上，不指定种子。客户端先在游戏的档案页点“解锁全部”，所以 15 副牌组和金注都可用。
+
+```sh
+run --build "$PACKAGE" --limit 5400 Z-Gold-60
+run --build "$PACKAGE" --limit 14000 --decks b_red,b_blue,b_yellow,b_green,b_black Z-Long-60
+run --build "$PACKAGE" --limit 900 --decks b_red,b_blue,b_yellow Z-Quick-60
+chain Z-Joint-24
+python3 tests/whole.py single "$RUNS/$GOLD_RUN"
+python3 tests/whole.py series "$RUNS/$LONG_RUN"
+python3 tests/whole.py joint "$RUNS/$JOINT_RUN_1" "$RUNS/$JOINT_RUN_2"
+```
+
+- `Gold`：红牌组，全自动的默认设置。
+- `Long`：持续运行，一次授权。`--decks` 列出几副牌组就打几局，次序由它固定，种子仍随机。
+- `Quick`：同 `Long`，但每个盲注只有一次出牌、没有弃牌，几分钟就能打完，用来检查工具。
+- `Joint`：接近终局的构造局面。同一局里先照指引手动，再单步，开启全自动后点牌接管，退出客户端；第二个客户端读档，再用全自动打到胜利。战绩只有一条，类型为混合。
+
+运行中看 `evidence/progress.txt`。`events.jsonl` 由驱动按游戏的实际情况记录：开局、游戏接受的命令和执行者、按钮回调、窗口输入、结果页、计划和设置。中途停下时另写 `stop.txt`，存档留在该次运行的目录里。
+
+`tests/whole.py` 在运行后核对，有一项不符就返回非零：
+
+- 开始之后没有输入，所有命令都由全自动执行，没有停下、故障和被拒绝的局面。
+- 开局、结果页和战绩的局数相同，每局一条；结果、底注、回合、最高单手、种子、执行者和决策次数都与事件日志一致。
+- 每局的牌组次序、倍率、间隔、策略和两局之间的等待正确，计划进度逐局加一，打满后计划文件已删除。
+- 公开计数与[裁判记录](#动作记录与公开计数)不矛盾，只在每局开始时从空计数登记。
+
+一次给出几个 `Long` 时，还核对牌组没有重复；几个 `Gold` 中至少要有一局通关。`tests/test_whole.py` 用构造的记录检查这个判定：缺一局、多一局、有人操作、中途停下、计数矛盾和进度不符都必须报错。
+
+```sh
+(cd tests && python3 -m unittest test_whole)
+```
+
 ## 定向检查
 
 ```sh
