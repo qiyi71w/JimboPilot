@@ -23,8 +23,8 @@ end
 -- After the driver has changed the table.
 local function fresh()
     frames(12); wait('ready',speed.ready); frames(6)
-    wait('an ask',function() return newest().op=='ask' end)
-    given[newest().id]=true
+    wait('an ask',function() return newest().op=='ask' or guide.plan() end)
+    if newest().op=='ask' then given[newest().id]=true end
     input('key','F4')
     return question()
 end
@@ -47,7 +47,8 @@ end
 local gate={stops=0}
 local wake,recheck,cancel,moved=step.wake,step.recheck,step.cancel,record.moved
 function step.wake(job)
-    if gate.at and now()>=job.due and gate.at() then gate.job,gate.blocked=job,true; return end
+    -- Held before it is due: it could become due in the middle of the call.
+    if gate.at and gate.at() then gate.job,gate.blocked=job,now()>=job.due; return end
     gate.job,gate.inside,gate.checks=job,true,0
     wake(job)
     gate.inside=false
@@ -563,7 +564,8 @@ function cases.Look()
         input('key','F2'); shot(label..'-narrow-hidden'); input('key','F2'); resize(960,540); frames(8)
         if confirm then
             local plan=guide.plan()
-            toggle(plan.cancel or plan.pick); wait('button',guide.target)
+            while guide.plan() and (plan.cancel or plan.pick) do toggle(plan.cancel or plan.pick); frames(4) end
+            wait('button',guide.target)
             shot(label..'-confirm'); input('key','F2'); shot(label..'-confirm-hidden'); input('key','F2')
             input('key','F3'); kit.detailed(label..'-confirm-unmarked'); input('key','F3')
             resize(640,360); shot(label..'-confirm-small'); resize(1024,768); shot(label..'-confirm-narrow'); resize(960,540); frames(8)
