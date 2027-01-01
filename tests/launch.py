@@ -40,7 +40,7 @@ PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=
                 G=dict.fromkeys(('Ends', 'Types', 'Kill', 'Profile', 'Fault', 'Look', 'Delete', 'Old')) |
                 dict.fromkeys(('Steps', 'Actions'), ['driven']),
                 N=dict.fromkeys(('Play',)) |
-                dict.fromkeys(('Count', 'Last', 'Page', 'Wipe', 'Early', 'Decks', 'Kill', 'Away', 'Fault', 'Files', 'Notices', 'Look'), ['driven']))
+                dict.fromkeys(('Count', 'Last', 'Page', 'Wipe', 'Early', 'Decks', 'Kill', 'Ask', 'Away', 'Fault', 'Files', 'Notices', 'Look'), ['driven']))
 
 
 def play(window, steps, env):
