@@ -137,8 +137,10 @@ local co=coroutine.create(function()
     note('client',jit.os,G.VERSION,pilot and 'with' or 'without')
     local path=G.SETTINGS.profile..'/save.jkr'
     local saved=get_compressed(path)
-    local first=saved and not G.P_CENTERS.j_throwback.unlocked
     if saved then
+        -- To go on with a saved run unlocks this joker the first time. Its card is put up piece by piece, and depending
+        -- on when it is closed, the game notes the placeholder on it as a joker of the run.
+        G.P_CENTERS.j_throwback.unlocked=true
         doing='continue'
         -- The game's own reader, without the safeguards that the loader adds to it.
         local plain=assert(loadstring(saved))()
@@ -150,12 +152,6 @@ local co=coroutine.create(function()
         G.FUNCS.start_run(nil,{stake=8,seed=os.getenv('PROBE_SEED')})
     end
     wait('run',function() return G.STAGE==G.STAGES.RUN and not G.screenwipe end)
-    if first then
-        -- To go on with a saved run unlocks a joker the first time. Its card is put up piece by piece.
-        wait('unlocked',function() return G.OVERLAY_MENU and find(G.OVERLAY_MENU,'continue_unlock') end); frames(60)
-        find(G.OVERLAY_MENU,'continue_unlock'):click()
-        wait('closed',function() return not G.OVERLAY_MENU end)
-    end
     for _=1,14 do settled(); decide() end
     settled()
     love.graphics.captureScreenshot('end.png'); frames(3)
