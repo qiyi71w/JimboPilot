@@ -47,7 +47,8 @@ local function mark(node,scale,color,neighbor,anchor,move,cover)
     -- Shop prices occupy the top centre; raised inventory cards can touch
     -- the top of the screen. Keep the badge beside the price and in view.
     if not move and not anchor and node.area
-        and (node.area==G.shop_jokers or node.area==G.shop_booster or node.area==G.jokers or node.area==G.consumeables) then
+        and (node.area==G.shop_jokers or node.area==G.shop_vouchers or node.area==G.shop_booster or node.area==G.jokers
+            or node.area==G.consumeables) then
         x=x-w/2+10*scale
         y=math.max(y,h/2+25*scale)
     end

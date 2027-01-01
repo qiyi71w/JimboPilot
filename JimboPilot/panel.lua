@@ -115,7 +115,10 @@ end
 
 -- A single step goes on after the moves. Say with what, before it is granted.
 local function following(plan)
-    if moving(plan) and plan.final then return '移好后'..plan.label..(plan.terms and '  '..plan.terms or '') end
+    if moving(plan) and plan.final then
+        local count=(plan.kind=='play' or plan.kind=='discard') and ' '..#plan.targets..' 张' or ''
+        return '移好后'..plan.label..count..(plan.terms and '  '..plan.terms or '')
+    end
 end
 
 local function decision(plan,label)
