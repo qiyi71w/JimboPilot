@@ -243,7 +243,7 @@ python3 tests/results.py --luajit "$LUAJIT" --json "$CACHE/smods/libs/json/json.
 真机使用 `tests/client/results.lua`，玩家的动作与 `H` 共用：
 
 ```sh
-run --build "$PACKAGE" --limit 600 G-Ends-24 G-Types-24 G-Look-24
+run --build "$PACKAGE" --limit 600 G-Ends-24 G-Types-24 G-Steps-24 G-Look-24
 # 下面三个用例由几个客户端接着跑，直到 evidence/again 不再出现。
 chain() {
     last=
@@ -257,7 +257,8 @@ chain G-Kill-24; chain G-Profile-24; chain G-Fault-24
 ```
 
 - `Ends`：重开、另开新局、从主菜单盖掉存档、失败和通关，再打进无尽模式。
-- `Types`：一直关闭、中途开启、全部单步、全部手动、两者都有。
+- `Types`：一直关闭、中途开启、全部手动、两者都有。
+- `Steps`：全部单步。建议来自测试用的假推理包。
 - `Kill`：出牌后、结算途中强制结束后继续，存档丢失，写到半行时强制结束，复制回来的存档再打一遍。
 - `Profile`：两个档案互不混用，重启后仍在。第二个客户端可以用改过版本号的模组。
 - `Fault`：文件夹不可写和文件损坏。用到 `chmod`，只在 Linux 运行。
