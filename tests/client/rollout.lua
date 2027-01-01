@@ -19,6 +19,8 @@ local decode=JSON.decode
 function JSON.decode(text)
     local m=decode(text)
     if type(m)=='table' and m.event then heard[m.event],heard.last=now(),m end
+    -- A package that leaves ends its question too, without an action.
+    if type(m)=='table' and m.event=='end' and m.reason~='shutdown' then heard.over=m.id end
     return m
 end
 local grants={}
@@ -419,22 +421,30 @@ function cases.Amid()
         local card=G.STATE==G.STATES.SELECTING_HAND and G.hand.cards[1] or G.jokers.cards[1] or G.consumeables.cards[1]
         if card then input('tap',card) else input('key','F10') end
     end
-    for _,how in ipairs({'F10','table','F7','quit','menu'}) do
+    -- It is not started again by itself after the third time.
+    local cuts=0
+    for _,how in ipairs({'F10','table','F7','quit','kill','menu',full.ways.blur and 'blur' or 'minimized'}) do
         local hit
+        local cut,way=how=='quit' or how=='kill',full.ways[how]
         for try=1,12 do
             if not auto.running() then if auto.on() then input('key','F7') else full.on() end end
             wait('thinking',function() return heard.last and heard.last.event=='thinking' and guide.more()=='rollout' or JimboPilot.speed.result() end,240)
             assert(not JimboPilot.speed.result(),'the run was over first')
             local n,g,spent,id=made(),#grants,kit.spent(),heard.last.id
-            if how=='quit' then send('{"v":1,"op":"quit"}'); wait('held',function() return not auto.running() end)
+            if cut then
+                if how=='quit' then send('{"v":1,"op":"quit"}') else kit.kill() end
+                wait('held',function() return not auto.running() end)
             elseif how=='table' then taken() elseif how=='menu' then G.FUNCS.options(); wait('menu',function() return G.OVERLAY_MENU end)
-            else input('key',how) end
-            local over=how~='quit' and (heard.last.event=='end' or heard.last.id~=id)
-            if how=='menu' then assert(auto.running()) else assert(not auto.running(),how..' did nothing') end
-            quiet(how=='menu' and 1 or 7,'after '..how); hit=hit or not over
+            elseif way then way[1]() else input('key',how) end
+            local over=heard.over==id or not cut and heard.last.id~=id
+            if way then assert(auto.running()) else assert(not auto.running(),how..' did nothing') end
+            quiet(way and 1 or 7,'after '..how); hit=hit or not over
             note('halted',how,'while it thought',not over); assert(#grants==g or over); assert(kit.spent()==spent or over)
-            if how=='menu' then full.menu(false) end
-            if how=='quit' then wait('advice again',kit.answered,90); quiet(2,'after the restart') end
+            if way then way[2]() end
+            if cut then
+                cuts=cuts+1; if cuts==3 then input('key','F4'); cuts=0 end
+                wait('advice again',kit.answered,90); quiet(2,'after the restart')
+            end
             if hit then break end
         end
         assert(hit,'never came in time: '..how)
