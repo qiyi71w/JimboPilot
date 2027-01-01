@@ -47,12 +47,14 @@ end
 -- Where a grant can be held or stopped, as in actions.lua.
 local gate={frames=0}
 -- What the pictures showed. Full auto never begins with what was in none of them, in any of these cases. `gate.prove`
--- keeps the picture in which each kind of action was first seen.
-local seenIn,proven=setmetatable({},{__mode='k'}),{}
+-- keeps the picture in which each kind of action was first seen. `finalIn` is the first one after the package was done with
+-- it, which the advice before that may look just like.
+local seenIn,finalIn,proven=setmetatable({},{__mode='k'}),setmetatable({},{__mode='k'}),{}
 local draw=love.draw
 function love.draw(...)
     draw(...)
     local p=guide.plan()
+    if p and p.ready and speed.visible() and not guide.more() and not finalIn[p] then finalIn[p]=gate.frames end
     if p and p.ready and speed.visible() and not seenIn[p] then
         seenIn[p]=gate.frames
         if gate.prove and not proven[p.kind] then
@@ -66,8 +68,9 @@ function step.start(by)
     local p=by=='auto' and guide.plan()
     local ok=begin(by)
     if ok and p then
-        note('granted',p.kind,'seen in',seenIn[p],'done in',gate.frames)
+        note('granted',p.kind,'seen in',seenIn[p],'final in',finalIn[p],'done in',gate.frames)
         assert(seenIn[p] and seenIn[p]<gate.frames or not love.graphics.isActive(),'done before it was shown')
+        assert(finalIn[p] and finalIn[p]<gate.frames or not love.graphics.isActive(),'done before it was shown as final')
     end
     return ok
 end
