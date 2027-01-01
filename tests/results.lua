@@ -436,7 +436,7 @@ function parts.notice()
         love.keypressed, love.window = function() end, {hasFocus=function() return true end}
         SMODS = {load_file=function(name) return loadfile(root..'/'..name) end}
         G.LANG = {font={FONT={getWidth=function() return 100 end,getHeight=function() return 16 end}}}
-        guidance.plan, guidance.waitingLabel, guidance.visible = function() end, function() end, true
+        guidance.plan, guidance.more, guidance.waitingLabel, guidance.visible = no, no, function() end, true
         local env, b = {supported=true}, board()
         local speed = {visible=function() return case ~= 'result' end,current=function() return 1 end}
         local step = JimboPilot.step

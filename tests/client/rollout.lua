@@ -401,6 +401,8 @@ function cases.White()
     assert(closed>0,'nothing was unlocked on the way')
     -- The next run begins with what is left. Full auto is off, so that is the player's to close.
     local before=closed
+    -- The game breaks if a run begins just as it tells of an achievement.
+    wait('achievements',function() return not G.achievement_notification and #G.E_MANAGER.queues.achievement==0 end,120)
     begin()
     if love.filesystem.getInfo(G.SETTINGS.profile..'/unlock_notify.jkr') or prompt() then
         wait('prompt',prompt,20); frames(60); assert(prompt() and not auto.on() and closed==before); shot('unlock-next-run')
