@@ -232,14 +232,15 @@ local function byKey()
     wait('step',function() return byStep>before or guide.status=='已到位' or step.status=='已停止' end)
     assert(step.status~='已停止','the step ended early')
 end
--- A tab of the full panel, which stands where it does before the player moves it.
-local function tab(x)
+-- A place on the full panel, which stands where it does before the player moves it.
+local function inPanel(x,y)
     local w,h=love.graphics.getDimensions()
     local u=math.min(w/1280,h/720)
-    input('click',w-222*u+x*u,math.min(h-338*u,h/2-148*u)+302*u)
+    input('click',w-222*u+x*u,math.min(h-338*u,h/2-148*u)+y*u)
 end
+local function tab(x) inPanel(x,302) end
 local function detailed(label)
-    input('key','F1'); tab(83); frames(3); shot(label); input('key','F1')
+    input('key','F1'); tab(100); frames(3); shot(label); input('key','F1')
 end
 
 -- The scripted package says only what stands here.
@@ -775,9 +776,9 @@ function cases.Walk()
 end
 
 -- Route H plays by itself and looks at what the record makes of it. Route R breaks that off and goes on. Route E goes
--- through the actions that spend for good or take several steps.
+-- through the actions that spend for good or take several steps. Route F lets full auto play.
 local route=os.getenv('PROBE_ROUTE')
-if route=='H' or route=='R' or route=='E' then
+if route=='H' or route=='R' or route=='E' or route=='F' then
     local kit={note=note,save=save,wait=wait,frames=frames,shot=shot,
         input=input,send=function(event) clicks=clicks+1; send(clicks,event) end,center=center,still=still,press=press,toggle=toggle,
         button=button,anywhere=anywhere,drag=drag,byHand=byHand,byKey=byKey,answered=answered,detailed=detailed,resize=resize,
@@ -786,11 +787,14 @@ if route=='H' or route=='R' or route=='E' then
         driven=driven,asked=asked,advice=advice,line=line,pageSent=pageSent,askSent=askSent,say=say,ref=ref,
         count=count,limit=limit,began=began,newest=newest,
         quick=function(on) quick=on end,hold=function(on) holding=on; if on then held=nil end end,
-        held=function() return held end,accept=accept,
+        held=function() return held end,accept=accept,inPanel=inPanel,tab=tab,
+        -- The longest frame since the last call, and how many there were.
+        pace=function() local l,n=longest,counted; longest,counted=0,0; return l,n end,
         -- Ends the package's process from outside.
         kill=function() clicks=clicks+1; send(clicks,{watch='package'}) end}
     local function load(name,...) return assert(loadfile(os.getenv('HOME')..'/probe/'..name..'.lua'))(cases,kit,...) end
     if route=='E' then load('actions')
+    elseif route=='F' then load('auto')
     else
         local hands=load('record')
         if route=='R' then load('saved',hands) end

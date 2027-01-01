@@ -9,7 +9,7 @@ local function yes() return true end
 -- The little of the engine that the mod reads.
 package.preload.utf8 = function() return {len=function(s) return #s end} end
 love = {timer={getTime=function() return clock end}, math={newRandomGenerator=function() return {random=function() return 1 end} end},
-    filesystem={read=none,write=yes}, window={hasFocus=yes}, mouse={isDown=none}}
+    filesystem={read=none,write=yes}, window={hasFocus=yes,isMinimized=none}, mouse={isDown=none}}
 SMODS = {load_file=function(name) return loadfile(root..'/JimboPilot/'..name) end, is_eternal=function(card) return card.ability.eternal end}
 function localize(x) return type(x) == 'table' and tostring(x.key) or tostring(x) end
 format_ui_value = tostring
@@ -187,7 +187,7 @@ local scene = file('scene.lua')(speed)
 local record, commands, view = scene.record, {}, nil
 function scene.page.read() return view end
 local guidance = file('guidance.lua')(scene,speed,environment)
-JimboPilot = {guidance=guidance}
+JimboPilot = {guidance=guidance,auto={running=none,stop=none}}
 JimboPilot.step = file('step.lua')(guidance,speed,record)
 local step = JimboPilot.step
 -- The package says what was recorded, in the recorded names.

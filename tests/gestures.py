@@ -1,6 +1,7 @@
 """What a driver asks of the window, as single steps that each platform's launcher performs in order.
 
-('focus', 'window' or 'root'), ('move', x, y), ('down' or 'up', button), ('keydown' or 'keyup' or 'key', name), ('sleep', seconds)
+('focus', 'window' or 'root'), ('move', x, y), ('down' or 'up', button), ('keydown' or 'keyup' or 'key', name), ('sleep', seconds),
+('show', 'minimized' or 'restored')
 """
 
 
@@ -12,6 +13,10 @@ def step(event):
     action = event['action']
     if action == 'focus':
         return [('focus', 'root'), ('sleep', .8), ('focus', 'window')]
+    if action in ('leave', 'return'):
+        return [('focus', 'root' if action == 'leave' else 'window')]
+    if action in ('minimized', 'restored'):
+        return [('show', action)]
     if action == 'key':
         return hold(event['choice'], event['hold'])
     if action == 'taps':
