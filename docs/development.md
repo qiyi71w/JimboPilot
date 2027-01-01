@@ -10,15 +10,20 @@
 
 `JimboPilot.guidance.setSource(provider, status, followed)` 接受一个本地函数 `provider(view, reply)`，传 `nil` 断开。正常启动时来源是推理包，即 `setSource(JimboPilot.advice.request, JimboPilot.service.text, JimboPilot.advice.follow)`；换成别的来源后，推理包的故障和答复不影响它。`status` 可以省略。它在来源不能接受询问时返回原因和下一步，面板照此显示，其余时候返回 `nil`。`followed` 也可以省略，它在建议仍然有效、但页面因移牌而更新时调用，不要求新的答复。`guidance.withdraw(provider)` 只在该来源仍在使用时作废它的建议和授权。`provider` 应当立即返回；可以保留 `reply`，稍后在游戏线程内交回结果。`view` 是一张 `visible-v2` 公开页面，见[公开页面](#公开页面)。
 
-每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与页面版本独立；`revision` 为从 1 开始递增的正整数。收到答复后，只改变选牌不会再次请求。`action` 省略表示暂无建议。另有两种结果没有 `action`：
-
-- `refused='原因'`：当前局面没有建议。即使玩家已经授权单步，也会撤销同一请求先前的建议。
-- `manual={label='动作', lines={'第一步', '第二步'}}`：客户端还不能指引的动作，只显示文字。`lines` 可以省略，每项占详情页一行。
+每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与页面版本独立；`revision` 为从 1 开始递增的正整数。收到答复后，只改变选牌不会再次请求。`action` 省略表示暂无建议。带 `refused='原因'` 的结果没有 `action`，表示当前局面没有建议。即使玩家已经授权单步，它也会撤销同一请求先前的建议。
 
 页面不列出可选动作，`reply` 按实况核对，做不到的动作返回 `false`，并在面板说明原因。除下方两个示例外，另见[跳盲与收款](#选盲跳盲与回合收款)、[重排](#手牌和小丑牌重排)、[商店交易](#商店单步验证)、[库存消耗牌](#库存消耗牌)和[卡包](#卡包)。
 
 - 选盲：`{kind='select' 或 'skip', blind='Small'、'Big' 或 'Boss'}`，`blind` 必须与页面的 `blind_on_deck` 相同。
 - 手牌：例如 `{kind='discard', cards={2,4}}`。`cards` 是页面 `hand` 中从 1 起算的下标，至少一个，不能重复，最多 5 张。`forced_selection` 为真的牌必须包含在内。能出牌不保证该手能计分。
+
+除重排以外的动作可以带 `moves`，要求先移牌再执行，例如：
+
+```lua
+{kind='play', cards={1,4,8}, moves={{area='jokers',card=3,to=1}, {area='hand',card=1,to=5}}}
+```
+
+`moves` 的格式见[重排](#手牌和小丑牌重排)。动作里的 `cards`、`slot` 和 `item` 都是请求发出时的下标，不随移动改变。移动期间 `plan().moves` 是当前这一步，全部落位后 `plan().moves.done` 为真，其余字段与没有 `moves` 时相同。
 
 同一请求内，尚未开始操作时较新结果可替换当前建议。选牌和换位会锁定建议；换位只改变显示位置。目标离区后即使回到原位也需要新请求。`guidance.plan()` 每次按实况复核，失效时不返回动作。调用方只读，当场检查是否仍是同一张动作表且 `ready` 为真。手牌的 `targets` 是绑定对象，`marks` 按对象给出 `pick`、`selected` 或 `cancel`。先处理 `cancel`，再处理 `pick`，两者都没有且提交可用时 `node` 才是当前确认按钮。`elapsed` 是从请求到收下结果的实际秒数；`toggleMarkers()` 只控制牌桌标记。
 
@@ -65,7 +70,7 @@ python3 pipe/build.py --target-dir "$BUILD"
 
 ## 开发用推理包
 
-`tests/packages/` 有两个只用于测试的包，都以 `p4a8-dev1-counts` 的身份安装，不随模组发布：
+`tests/packages/` 里有两个只用于测试的包，都以 `p4a8-dev1-counts` 的身份安装，不随模组发布：
 
 - `adapter.py` 在现有推理构建外面实现 `counts-v1` 消息，计数直接调用构建自带的代码。
 - `fake.py` 按 `script.json` 应答，用来制造没有握手、半行、超长行、突然退出、字段不符和迟到消息。`driven` 握手后把收到的消息写进 `heard`，再逐行转发测试驱动追加到 `say` 的内容，遇到 `exit` 就退出。
@@ -91,6 +96,14 @@ offline faults --run "$RUNS/faults"
 - `replay`：全部请求经桥接和适配包执行，动作必须与直接调用构建的结果一致。
 - `resume`：每个页面都用自己的计数重新登记一次，再随机选 12 处结束进程、用保存的计数恢复，后续各页的计数必须逐字节相同。最后检查各种登记错误和新页面对旧询问的取代。
 - `faults`：缺少包或辅助库、清单和握手不符、各种故障、处理顺序、重启上限和手动重试。时钟由脚本拨快，不实际等待 90 秒。
+
+`decode.py` 检查录下的建议能否原样变成动作。它用模组自己的 `advice.lua`、`guidance.lua` 和各决策模块解码，把动作逐步施加到模拟的牌桌，再与建议逐项比较：
+
+```sh
+python3 tests/packages/decode.py --luajit "$LUAJIT" --json "$CACHE/smods/libs/json/json.lua" --game "$GAME" --whole "$GAMES"/* --samples "$SAMPLES" --run "$RUNS/decode"
+```
+
+`GAMES` 下每个目录是一局的记录。结果给出条数、先移牌的条数和两区都移的条数。重掷 Boss 和背面小丑牌没有录到，由脚本按同样的格式构造。
 
 ## 隔离客户端
 
@@ -151,7 +164,7 @@ run --build "$PACKAGE" P-Silent-24 P-Half-24 P-Long-24 P-Exit-24 P-Step-24
 run --build "$PACKAGE" --limit 900 A-Walk-24
 run --build "$PACKAGE" A-Step-24 A-Sale-24 A-Empty-24 A-Other-24 A-Challenge-24 A-Endless-24
 run --build "$PACKAGE" A-Refuse-24 A-Order-24 A-Break-24 A-HangPage-24 A-HangAsk-24
-run --build "$PACKAGE" A-Words-24 A-Move-24 A-Pass-24
+run --build "$PACKAGE" A-Move-24 A-Pass-24
 ```
 
 `A` 使用 `tests/client/advice.lua`，两个平台都能运行。`--limit` 是单个客户端的运行上限，默认 250 秒。`timing` 记录收发的消息、每次提交由玩家还是单步发出、授权的撤销和按键前后的状态；`pages.jsonl` 保存发出的页面。
@@ -160,7 +173,25 @@ run --build "$PACKAGE" A-Words-24 A-Move-24 A-Pass-24
 - Step 单步一次，再手动一次。Sale 用五张弱小丑牌换来先卖后买的建议，只应售出一张。Empty 在超级幻灵包里用掉火祭，手牌清空后没有建议，由玩家跳过。Other、Challenge、Endless 检查白注、红注以上的难度、挑战和无尽中不发送消息，手动操作正常。
 - Refuse 逐一给出登记和询问的错误、没有动作的结束和无法识别的动作。每次核对提示、零提交，以及改变选牌后不再询问。Order 给出顺序颠倒、重复、不属于当前局面和玩家操作之后才到的答复，还在授权后撤回建议。
 - Break 分别在授权后、登记中、询问中和提交后断流。HangPage、HangAsk 实际等满 20 秒，期间按 F10；HangPage 中玩家继续操作，期限不变。
-- Words 检查只有文字的建议、先卖后买和各种面板尺寸，Move 检查单纯的重排，Pass 检查跳过按钮停稳前没有指引。
+- Move 检查单纯的重排，Pass 检查跳过按钮停稳前没有指引。
+
+## 兑换、购买并使用、重掷 Boss 和先移牌再执行
+
+```sh
+for sample in 1-24 4-24 4-12; do
+    run --build "$PACKAGE" --limit 900 E-{Redeem,Use,Boss,Sell,Item,Moves}"$sample"
+done
+run --build "$PACKAGE" --limit 900 E-{Ends,Twins,Hidden,Reasons,Unclear,Guard,Look}-24
+```
+
+`E` 使用 `tests/client/advice.lua` 和 `tests/client/actions.lua`，两个平台都能运行。建议由 `driven` 假包给出，货架、持有的牌和余额由驱动准备。
+
+- `Redeem`、`Use`、`Boss`、`Sell`、`Item`、`Moves` 分别是兑换优惠券、购买并使用、重掷 Boss、在出牌阶段售出小丑牌和消耗牌，以及移三张牌再出牌。每个用例依次走提交前接管（`key` 按 F10、`table` 点牌、`last` 在最后一次复核后停止）、受理后接管（`return` 在游戏回调返回时停止、`pending` 随后按 F10）、单步 `step` 和手动 `hand`。提交前接管必须零提交、零花费；其余只结算一次。窗口为 640×360，`timing` 的 `fps` 是每种情形的实际帧率。
+- `Moves` 另在首次移动前、每次移动之后、选牌途中接管。已移的牌必须留在原处，没有出牌，并且按新次序重新询问。
+- `Ends` 在两区移牌后弃牌、使用死神、售出。`Twins` 换位两张同面牌，再让目标在移动途中离区、被同面牌替换、离区后回到原位。
+- `Hidden` 在琥珀之实下售出、移动背面小丑牌，再移牌后出牌和售出。`Reasons` 逐一核对不可用的原因。
+- `Unclear` 在受理后遮住结算证据，核对不补交，恢复后只结算一次。`Guard` 在授权后改变余额、价格、对象、资格或按钮，核对零提交。
+- `Look` 拍下每种新指引在各种窗口尺寸、隐藏面板和隐藏标记时的画面，最后检查先卖后买。
 
 ## 动作记录与公开计数
 
@@ -354,13 +385,15 @@ run Y-NM1-24 Y-UM1-24
 
 ## 商店单步验证
 
-[商店指引](features/shop.md)的建议只在 `state='SHOP'` 生效。动作格式：
+除售出外，[商店指引](features/shop.md)的建议只在 `state='SHOP'` 生效。动作格式：
 
 - `{kind='buy',area='shop_jokers',slot=1}`：普通买入，`slot` 从页面对应区域的第一张牌起算，价格见 `cost`。资金和容量须允许入库。
-- `{kind='sell',area='jokers',slot=1}`：售出，区域也可以是 `consumeables`，售价见 `sell_cost`。
+- `{kind='buy_use',area='shop_jokers',slot=1}`：购买并使用，不要求消耗牌栏有空位。
+- `{kind='redeem',area='shop_vouchers',slot=1}`：兑换优惠券。
+- `{kind='sell',area='jokers',slot=1}`：售出，任何阶段都可以，区域也可以是 `consumeables`，售价见 `sell_cost`。背面小丑牌也接受，不给出名称、售价和贴纸。
 - `{kind='reroll'}` 或 `{kind='leave'}`：重掷或离开。`reroll_cost` 是本次费用，`bankrupt_at` 是余额下限。
 
-兑换优惠券和即买即用没有对应的动作。来源只引用本次页面，不能传入按钮或游戏对象。
+来源只引用本次页面，不能传入按钮或游戏对象。
 
 按上文准备隔离环境和 `run` 函数。在 Bash 中使用默认种子。`D` 使用普通白注、高等级高牌、起始资金和两张小丑牌；准备至第一家商店后，窗口输入和受控建议分别走游戏和助手的正常入口。`Playing` 调整货架类型概率，`Item` 增加持有的消耗牌。为区分实际帧率，最后一组用较小窗口，单独在低负载下运行。
 
@@ -420,7 +453,7 @@ done
 
 ## 选盲、跳盲与回合收款
 
-选盲时，`blind_choices` 和 `blind_tags` 给出三个盲注和可见标签，轨道标签指定的牌型在 `orbital_choices`。首领盲注和尚未开放标签的教程不能跳过。`state='ROUND_EVAL'` 时可以回复 `{kind='cash'}`，`round_dollars` 是实际可领总额。
+选盲时，`blind_choices` 和 `blind_tags` 给出三个盲注和可见标签，轨道标签指定的牌型在 `orbital_choices`。首领盲注和尚未开放标签的教程不能跳过。`state='ROUND_EVAL'` 时可以回复 `{kind='cash'}`，`round_dollars` 是实际可领总额。有重掷资格时还可以回复 `{kind='reroll_boss'}`。
 
 手动等待时只保留显示文字。开始操作后若暂时禁点，`plan()` 可返回原动作，`ready=false` 且 `node=nil`。只在重新就绪并复核同一目标后才允许派发。旧按钮消失、被替换或动作失效后须重新分析和授权。
 
@@ -454,13 +487,13 @@ run C-MU1-24 C-LU1-24 C-CU1-24
 
 ## 手牌和小丑牌重排
 
-重排的 `area` 是 `hand` 或 `jokers`，一次建议只重排一个区域。该区须至少有两张牌，且都能拖动。`moves` 按执行顺序列出移动，每张牌在列表中最多出现一次。`card` 是**本次请求发出时**的下标，`to` 是**这次移动后**的落位，两者均从 1 开始。例如：
+`moves` 按执行顺序列出移动。每一步的 `area` 是 `hand` 或 `jokers`，写在动作上则用于全部步骤，一次建议可以移动两个区域。该区须至少有两张牌，且都能拖动。`card` 是**本次请求发出时**的下标，`to` 是**这次移动后**的落位，两者均从 1 开始。例如：
 
 ```lua
 {kind='reorder', area='hand', moves={{card=1,to=8}, {card=2,to=8}}}
 ```
 
-八张手牌中，先把原第一张移到末位，再把原第二张移到末位。第二步移动的是此时的第一张。空列表、重复对象、非连续数组、越界或无需移动的步骤会使整条建议失效。`plan()` 在 `ready` 时给出本步真实对象 `card`、当前位置 `from` 和落位 `to`。手动拖动按实际顺序更新，授权期间则只认可本步预期的次序变化。使用说明见[移动手牌和小丑牌](features/reorder.md)。
+八张手牌中，先把原第一张移到末位，再把原第二张移到末位。第二步移动的是此时的第一张。空列表、非连续数组、越界或无需移动的步骤会使整条建议失效。`plan().moves` 在 `ready` 时给出本步真实对象 `card`、当前位置 `from` 和落位 `to`。手动拖动按实际顺序更新，授权期间则只认可本步预期的次序变化。使用说明见[移动手牌和小丑牌](features/reorder.md)。
 
 页面只写当前次序。换位落稳后，下一份请求按新次序列牌。
 
