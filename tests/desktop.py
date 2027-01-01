@@ -173,7 +173,7 @@ def main():
     env.update(APPDATA=str(data), LOCALAPPDATA=str(root / 'local'), USERPROFILE=str(root / 'home'), HOME=root.as_posix(),
                TEMP=str(root / 'temp'), TMP=str(root / 'temp'), PATH=str(Path(env.get('SYSTEMROOT', r'C:\Windows')) / 'System32'),
                SDL_AUDIODRIVER='dummy', LOVELY_MOD_DIR=str(data / 'Balatro/Mods'))
-    env.update({'PROBE_' + k.upper(): str(trial[k]) for k in ('route', 'mode', 'fps', 'seed', 'native', 'limit')})
+    env.update({'PROBE_' + k.upper(): str(trial[k]) for k in ('route', 'mode', 'fps', 'seed', 'native', 'limit', 'decks')})
     block = C.create_unicode_buffer(''.join(f'{k}={v}\0' for k, v in sorted(env.items())) + '\0')
 
     name = f'JimboPilot_{os.getpid()}'
