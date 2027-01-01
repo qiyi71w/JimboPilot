@@ -408,6 +408,65 @@ function cases.Twins()
     end
 end
 
+-- Cards that are dragged after they were moved. Nothing is given to the game in another order than the advised one.
+function cases.Order()
+    inHand(three)
+    local function begin()
+        local a=fresh(); pace()
+        return offer(a,playing(a)),rows(),kit.spent(),#done,kit.count.ask
+    end
+    local function played(lay,spent,n,asks,...)
+        settled(asks); frames(10); since(n,...)
+        assert(kit.spent()==spent+1)
+        for i,k in ipairs(orders.jokers[3]) do assert(G.jokers.cards[i]==lay.jokers[k],'played with the jokers in another order') end
+        for _,k in ipairs({1,4,8}) do assert(lay.hand[k].area~=G.hand) end
+    end
+    local function calm(test) wait('settled look',function() return guide.plan() and guide.plan().ready and test(guide.plan()) end) end
+    -- The first move is taken back. It is shown again, and a single step makes it again.
+    local plan,lay,spent,n,asks=begin()
+    kit.drag(lay.jokers[3],1); calm(function(p) return p.moves.index==2 end)
+    kit.drag(lay.jokers[3],3); calm(function(p) return p==plan and p.moves.index==1 end)
+    assert(plan.moves.card==lay.jokers[3] and plan.moves.to==1); shot('taken-back')
+    input('key','F9')
+    played(lay,spent,n,asks,commands[1],'move_joker 0 2',commands[1],commands[2],commands[3],'play 42')
+    note('made again','step')
+    -- All is moved by hand. Then a card is dragged away: first the last one, then one that leaves no way back.
+    for _,how in ipairs({'hand','step'}) do
+        plan,lay,spent,n,asks=begin()
+        kit.drag(lay.jokers[3],1); calm(function(p) return p.moves.index==2 end)
+        kit.drag(lay.hand[1],5); calm(function(p) return p.moves.index==3 end)
+        kit.drag(lay.hand[8],2); calm(function(p) return p.moves.done end)
+        kit.drag(lay.hand[8],6); calm(function(p) return p==plan and p.moves.index==3 and not p.moves.done end)
+        assert(not guide.target() and plan.moves.to==2)
+        if how=='hand' then kit.byHand() else input('key','F9') end
+        played(lay,spent,n,asks,commands[1],commands[2],commands[3],'move_hand 1 5','move_hand 5 1','play 42')
+        note('put right',how)
+    end
+    plan,lay,spent,n,asks=begin()
+    kit.drag(lay.jokers[3],1); calm(function(p) return p.moves.index==2 end)
+    kit.drag(lay.hand[1],5); calm(function(p) return p.moves.index==3 end)
+    kit.drag(lay.hand[8],2); calm(function(p) return p.moves.done end)
+    kit.drag(lay.hand[5],1)
+    wait('asked again',function() return kit.count.ask>asks and newest().op=='ask' end)
+    input('key','F9'); frames(20)
+    assert(not guide.plan() and kit.spent()==spent and #done==n+4)
+    note('asked again','nothing played')
+    -- A single step has moved everything and picks the cards. The jokers, then the hand, change their order.
+    for _,name in ipairs({'jokers','hand'}) do
+        plan,lay,spent,n,asks=begin()
+        local base,stops=record.made.step,gate.stops
+        hold(function() local p=guide.plan(); return record.made.step-base==3 and not record.changed() and p and p.ready and p.selected and p.selected>0 end)
+        local job,area=gate.job,G[name]
+        area.cards[1],area.cards[2]=area.cards[2],area.cards[1]; area:set_ranks(); area:align_cards()
+        gate.at=nil; frames(1)
+        assert(gate.stops==stops+1,'went on after the '..name..' changed')
+        frames(20); stale(job)
+        assert(kit.spent()==spent and record.made.step==base+3)
+        wait('asked again',function() return kit.count.ask>asks and newest().op=='ask' end)
+        note('stopped',name,'nothing played')
+    end
+end
+
 -- Jokers that lie face down: nothing of them is told, and everything can be done with them.
 function cases.Hidden()
     inHand(function() for _,k in ipairs({'j_joker','j_jolly','j_zany','j_mad'}) do add_joker(k,nil,true) end; G.jokers.cards[4]:set_rental(true) end,'bl_final_acorn')

@@ -75,6 +75,15 @@ def constructed(rows):
             yield case
 
 
+def strays(rows):
+    """Recorded advice that moves cards first, with cards moved by hand at some point of it. See decode.lua."""
+    for row in rows:
+        steps = row['action']['steps']
+        if steps[0]['op'] == 'move' != steps[-1]['op']:
+            for stray in ('undone', 'byHand', 'scattered', 'late', 'holed'):
+                yield dict(row, name=f"{stray} {row['name']}", stray=stray)
+
+
 def centers(game):
     """What the game says about its consumables."""
     with zipfile.ZipFile(game) as z:
@@ -97,7 +106,9 @@ def main():
     recorded = len(rows)
     if args.samples:
         rows += sampled(args.samples)
-    rows += list(constructed(rows))
+    given = len(rows)
+    rows += list(constructed(rows[:given])) + list(strays(rows[:given]))
+    strayed = sum('stray' in row for row in rows)
     shutil.copyfile(args.json, args.run / 'json.lua')
     with open(args.run / 'cases.jsonl', 'w', encoding='utf-8', newline='\n') as f:
         for row in rows:
@@ -115,6 +126,7 @@ def main():
     both = sum({'hand', 'jokers'} <= {s.get('zone') for s in steps if s['op'] == 'move'} for steps in moved)
     print(f"{result['done']}/{len(rows)} carried out as advised; {recorded} from whole games, with {len(moved)} that move cards first, "
           f'{both} of them in both rows; {known} consumables known')
+    print(f'{strayed} of these with cards moved by hand, or with a step left out of the list')
     print('whole games end in', dict(sorted(ends.items())))
     for line in list(result['failed'])[:20]:
         print('failed', line)

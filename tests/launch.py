@@ -30,7 +30,7 @@ PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=
                 dict.fromkeys(('Refuse', 'Break', 'Order', 'HangPage', 'HangAsk', 'Move', 'Pass'), ['driven']),
                 H=dict.fromkeys(('Game', 'Each', 'Midas', 'Vampire', 'Dna', 'House', 'Psychic', 'Heart', 'Off', 'Sort')) |
                 dict.fromkeys(('Player', 'Step', 'Hurry', 'Turns'), ['driven']),
-                E=dict.fromkeys(('Ends', 'Twins', 'Hidden', 'Reasons', 'Unclear', 'Guard', 'Look', 'Marks', 'Sizes', *(
+                E=dict.fromkeys(('Ends', 'Twins', 'Order', 'Hidden', 'Reasons', 'Unclear', 'Guard', 'Look', 'Marks', 'Sizes', *(
                     f'{name}{speed}' for name in ('Redeem', 'Use', 'Boss', 'Sell', 'Item', 'Moves') for speed in (1, 4))), ['driven']))
 
 

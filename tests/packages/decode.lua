@@ -201,7 +201,7 @@ local function speak()
     while waiting[1] do
         local m = table.remove(waiting,1)
         if m.op == 'page' then hear({event='page',game=m.game,n=m.n,counts={}},'')
-        else hear({event='immediate',game=m.game,point=m.point,id=m.id,action=answer},'') end
+        elseif answer then hear({event='immediate',game=m.game,point=m.point,id=m.id,action=answer},'') end
     end
 end
 local read = record.read
@@ -216,9 +216,105 @@ local function frame()
     G.TIMERS.REAL = clock
     record.update(); guidance.update(); speak(); step.update()
 end
+
+-- Cards are moved by hand, at some point of an answer that moves cards first. Whatever is given to the game after that
+-- has to find the rows in the advised order. The answer is given once, so another table is left without advice.
+local function put(row, from, to)
+    table.insert(row.cards,to,table.remove(row.cards,from))
+    row:set_ranks(); row:align_cards()
+end
+local function advised(wanted)
+    local rows = {joker={unpack(G.jokers.cards)},hand={unpack(G.hand.cards)}}
+    for _,command in ipairs(wanted) do
+        local name, from, to = command:match('^move_(%a+) (%d+) (%d+)$')
+        if name then table.insert(rows[name],to+1,table.remove(rows[name],from+1)) end
+    end
+    return function()
+        for i,card in ipairs(rows.joker) do if G.jokers.cards[i] ~= card then return false end end
+        for i,card in ipairs(rows.hand) do if G.hand.cards[i] ~= card then return false end end
+        return true
+    end
+end
+local function settle() for _=1,4 do frame() end end
+local strays = {}
+-- Nothing else is done to the rows.
+local function finish(right)
+    local sent = record.sent
+    if guidance.plan() then assert(step.start(), 'not granted') end
+    for _=1,200 do
+        frame()
+        if record.sent ~= sent then assert(right(), 'given to the game in another order'); return true end
+        if not step.status and not guidance.plan() then return false end
+    end
+end
+-- The first move is made, taken back, and then a single step is asked for.
+function strays.undone(right)
+    local m = guidance.plan().moves
+    local card, from, to = m.card, m.from, m.to
+    put(card.area,from,to); settle()
+    put(card.area,to,from); settle()
+    assert(guidance.plan() and finish(right), 'not carried out')
+end
+-- All moves are made by hand. Then the row is turned around.
+local function byHand()
+    for _=1,40 do
+        local m = guidance.plan().moves
+        if m.done then return end
+        put(m.card.area,m.from,m.to); settle()
+    end
+    error('the moves did not end')
+end
+function strays.byHand(right) byHand(); assert(right() and finish(right), 'not carried out') end
+function strays.scattered(right)
+    local row = guidance.plan().moves.card.area
+    byHand()
+    for i=1,math.floor(#row.cards/2) do row.cards[i], row.cards[#row.cards+1-i] = row.cards[#row.cards+1-i], row.cards[i] end
+    row:set_ranks(); row:align_cards()
+    settle()
+    local plan = guidance.plan()
+    assert(not guidance.target() and (not plan or not plan.moves.done), 'the action is still shown')
+    finish(right)
+end
+-- A single step has made all the moves and has picked or dropped the first card of the rest.
+function strays.late(right)
+    local row = guidance.plan().moves.card.area
+    local sent, clicks, click = record.sent, 0, Card.click
+    function Card:click() clicks = clicks+1; click(self) end
+    assert(step.start(), 'not granted')
+    for _=1,200 do
+        frame()
+        if clicks > 0 or record.sent ~= sent then break end
+    end
+    Card.click = click
+    assert(right() and record.sent == sent and step.status == '单步执行', 'no time left')
+    row.cards[1], row.cards[2] = row.cards[2], row.cards[1]
+    row:set_ranks(); row:align_cards()
+    frame()
+    assert(step.status ~= '单步执行', 'the grant outlived the order')
+    for _=1,40 do frame() end
+    assert(record.sent == sent, 'given to the game in another order')
+end
+-- A list of moves with a hole in it is no list, wherever the hole is. The same card may well be moved twice.
+function strays.holed()
+    local area = guidance.plan().moves.card.area == G.hand and 'hand' or 'jokers'
+    for hole=0,3 do
+        local taken
+        guidance.setSource(function(_,reply)
+            local moves = {}
+            for i=1,4 do moves[i] = {area=area,card=1,to=i%2+1} end
+            moves[hole] = nil
+            taken = reply{protocol=1,revision=1,action={kind='reorder',moves=moves}}
+        end)
+        settle()
+        assert(taken == (hole == 0), 'a list without its step '..hole..' came to '..tostring(taken))
+        assert((guidance.plan() ~= nil) == (hole == 0))
+    end
+end
+
 for line in io.lines(cases) do
     local case = JSON.decode(line)
     view, answer, commands = case.view, case.action, {}
+    if case.stray then guidance.setSource(advice.request,none,advice.follow) end
     set(view)
     local ok, err = pcall(function()
         for _=1,4 do frame() end
@@ -226,6 +322,10 @@ for line in io.lines(cases) do
         assert(plan, 'no plan: '..tostring(guidance.status)..' '..tostring(guidance.reason))
         -- A card that lies face down shows no price.
         if plan.card and plan.card.facing == 'back' then assert(not plan.label:find('$',1,true) and not plan.price and not plan.terms) end
+        if case.stray then
+            answer = nil
+            return strays[case.stray](advised(case.commands))
+        end
         assert(step.start(), 'not granted')
         local sent = record.sent
         for _=1,200 do
