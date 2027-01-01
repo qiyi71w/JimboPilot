@@ -1,4 +1,4 @@
-local revealed = ...
+local revealed,record = ...
 local effect = assert(SMODS.load_file('effect.lua'))()
 local consume, executor = {}, {}
 
@@ -163,14 +163,7 @@ function executor.send(state,plan)
         card:click()
         return
     end
-    local item,inventory = plan.item,G.consumeables
-    local key = item.config.center.key
-    local before = usage(key)
-    G.FUNCS.use_card(plan.node)
-    -- Both side effects are synchronous in the supported build. A later
-    -- manual use of a duplicate can never complete this particular receipt.
-    local accepted = G.CONTROLLER.locks.use and item.area~=inventory and usage(key)==before+1
-    return function() return accepted and item.area~=inventory end
+    return record.commit(G.FUNCS.use_card,plan.node)
 end
 
 return consume

@@ -1,5 +1,7 @@
 local speed = ...
 local scene = {page=assert(SMODS.load_file('page.lua'))()}
+local record = assert(SMODS.load_file('record.lua'))(scene)
+scene.record = record
 local areas = {'jokers','consumeables','hand','shop_jokers','shop_vouchers','shop_booster','pack_cards'}
 
 function scene.phase()
@@ -39,31 +41,12 @@ local function cardView(card, shop, held)
     return result
 end
 
-scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed)
-scene.round = assert(SMODS.load_file('round.lua'))()
-scene.consume = assert(SMODS.load_file('consume.lua'))(revealed)
+scene.hand = assert(SMODS.load_file('hand.lua'))(cardView,revealed,record)
+scene.round = assert(SMODS.load_file('round.lua'))(record)
+scene.consume = assert(SMODS.load_file('consume.lua'))(revealed,record)
+scene.shop = assert(SMODS.load_file('shop.lua'))(cardView,record)
+scene.pack = assert(SMODS.load_file('pack.lua'))(cardView,revealed,scene.shop,record)
 local observed
-local function observation() return observed end
-scene.shop = assert(SMODS.load_file('shop.lua'))(cardView,revealed,observation)
-scene.pack = assert(SMODS.load_file('pack.lua'))(cardView,revealed,scene.shop,observation)
-
--- The game counts the cards as soon as it accepts them. That ends the
--- decision, before any of them leaves the hand.
-local function observeSubmission(kind, counter)
-    local key = kind..'_cards_from_highlighted'
-    local submit = G.FUNCS[key]
-    G.FUNCS[key] = function(e, hook)
-        local point = observed
-        if not point or hook or G.STATE ~= G.STATES.SELECTING_HAND then return submit(e,hook) end
-        local score = G.GAME.round_scores[counter]
-        local before = score.amt
-        local result = submit(e,hook)
-        if score.amt > before then point.submitted = true end
-        return result
-    end
-end
-observeSubmission('play','cards_played')
-observeSubmission('discard','cards_discarded')
 
 local function displayed(name, phase)
     if name == 'hand' then return phase == 'hand' or phase == 'pack' end
@@ -75,7 +58,7 @@ end
 -- Retire an observation even if the very same card is put back between frames.
 local remove = Card.remove_from_area
 function Card:remove_from_area(...)
-    scene.reorder.leave(self)
+    record.leave(self)
     if observed and observed.members[self] ~= nil then observed.expired = true end
     return remove(self,...)
 end
@@ -161,7 +144,7 @@ end
 
 function scene.capture(phase)
     local game, r, round = G.GAME, G.GAME.round_resets, G.GAME.current_round
-    local point = {phase=phase,blind=game.blind_on_deck,ante=r.ante,round=game.round,
+    local point = {phase=phase,sent=record.sent,blind=game.blind_on_deck,ante=r.ante,round=game.round,
         dollars=game.dollars,hands=round.hands_left,discards=round.discards_left,areas={},members={}}
     if phase == 'blind' then
         point.buttons = {}
@@ -202,11 +185,17 @@ function scene.capture(phase)
     return point
 end
 
+-- The game counts the cards as soon as it accepts them. Such a command ends
+-- the decision, before any of its effects can be seen.
+function scene.submitted(point)
+    return point.submitted or point.sent ~= record.sent
+end
+
 function scene.current(point,action)
     local game, round = G.GAME, G.GAME.current_round
     if scene.phase() ~= point.phase or game.blind_on_deck ~= point.blind or point.ante ~= game.round_resets.ante
         or game.round ~= point.round or game.dollars ~= point.dollars or point.hands ~= round.hands_left
-        or point.discards ~= round.discards_left or point.expired or point.submitted then return false end
+        or point.discards ~= round.discards_left or point.expired or scene.submitted(point) then return false end
     point.pressed = pressed(point)
     if point.pressed then point.started = true end
     if (point.select or point.cash) and not scene.round.current(point) then return false end
@@ -232,7 +221,7 @@ function scene.current(point,action)
             for i,card in ipairs(list) do
                 if card.area~=area or point.members[card]~=revealed(card) then return false end
                 if area.cards[i]~=card then
-                    if not scene.shop.contains(area,card) then return false end
+                    if not record.contains(area,card) then return false end
                     point.started=true
                 end
             end
@@ -276,7 +265,7 @@ function scene.ready(phase)
     return true
 end
 
-scene.reorder = assert(SMODS.load_file('reorder.lua'))(cardView,revealed)
+scene.reorder = assert(SMODS.load_file('reorder.lua'))(cardView,revealed,record)
 
 function scene.validate(point)
     if point.select then return buttons(point) or scene.round.validate(point) end

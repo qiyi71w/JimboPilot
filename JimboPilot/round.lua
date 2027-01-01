@@ -1,3 +1,4 @@
+local record = ...
 local round = {}
 local executor = {}
 
@@ -145,34 +146,8 @@ function executor.matches(node,action)
     return not action.ready or action.node == node
 end
 
-function executor.send(node,action)
-    local game, resets = G.GAME, G.GAME.round_resets
-    local blind, number = game.blind_on_deck, game.round
-    if action.kind == 'cash' then
-        local total = game.dollars + game.current_round.dollars
-        node:click()
-        return function()
-            return G.STATE == G.STATES.SHOP and not G.round_eval and game.dollars == total
-                and game.previous_round.dollars == total
-        end
-    end
-    local target = node.config.ref_table
-    if action.kind == 'skip' then
-        local count = (game.skips or 0) + 1
-        local nextBlind = blind == 'Small' and 'Big' or 'Boss'
-        node:click()
-        -- A tag may spend itself on the very next event. Observe the actual
-        -- transfer synchronously, not just the later list of remaining tags.
-        local added = game.tags[#game.tags] == target
-        return function()
-            return added and game.skips == count and game.blind_on_deck == nextBlind
-                and resets.blind_states[blind] == 'Skipped' and resets.blind_states[nextBlind] == 'Select'
-        end
-    end
-    node:click()
-    return function()
-        return game.round == number+1 and resets.blind == target and resets.blind_states[blind] == 'Current'
-    end
+function executor.send(node)
+    return record.commit(node.click,node)
 end
 
 return round

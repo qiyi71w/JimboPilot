@@ -1,4 +1,4 @@
-local cardView, revealed = ...
+local cardView, revealed, record = ...
 local reorder, executor = {}, {}
 local labels = {hand='移动手牌',jokers='移动小丑牌'}
 
@@ -109,14 +109,6 @@ function reorder.selectionChanged(point)
     return false
 end
 
--- A card that left and came back breaks the continuity of its row.
-local departures = {hand=0,jokers=0}
-function reorder.leave(card)
-    for name in pairs(labels) do
-        if card.area and card.area==G[name] then departures[name]=departures[name]+1 end
-    end
-end
-
 function reorder.refresh(a,ready)
     a.ready = false
     local cards = a.list.area.cards
@@ -143,18 +135,6 @@ function executor.begin(a)
     return {selected=selected,order={unpack(a.list.area.cards)}}
 end
 
--- Only a missing rank can be supplied by a later native alignment. A
--- conflicting order, identity or rank breaks continuity permanently.
-local function placement(order,area)
-    if area.REMOVED or not area.cards or #area.cards~=#order then return false end
-    local complete = true
-    for i,c in ipairs(order) do
-        if c.REMOVED or c.area~=area or area.cards[i]~=c then return false end
-        if c.rank==nil then complete=nil elseif c.rank~=i then return false end
-    end
-    return complete
-end
-
 function executor.matches(state,a)
     for _,list in pairs(a.areas) do
         local count = 0
@@ -169,32 +149,24 @@ function executor.matches(state,a)
             for j=1,i-1 do if highlighted[j]==c then return false end end
         end
     end
-    return placement(state.order,a.list.area)
+    return record.placed(state.order,a.list.area)
 end
 
 function executor.send(state,a)
-    local area, name, order = a.list.area, a.name, state.order
-    local generation, phase, round = departures[name], G.STATE, G.GAME.round
-    move(order,a.from,a.to)
+    local area, before = a.list.area, state.order
+    state.order = {unpack(before)}
+    move(state.order,a.from,a.to)
     move(area.cards,a.from,a.to)
     area:set_ranks()
     area:align_cards()
-    local landed = placement(order,area)
-    if landed and a.index<#a.steps and departures[name]==generation then
+    local confirm = record.moved(area,before)
+    if confirm() and a.index<#a.steps then
         a.index, a.ready = a.index+1, false
         return
     end
     -- Returning a receipt also ends a multi-step grant when evidence is
     -- incomplete. Rechecking it can never resume or repeat the movement.
-    return function()
-        if landed==false or G[name]~=area or departures[name]~=generation or G.STATE~=phase
-            or G.GAME.round~=round or G.CONTROLLER.dragging.target then
-            landed=false
-            return false
-        end
-        landed=placement(order,area)
-        return landed
-    end
+    return confirm
 end
 
 return reorder

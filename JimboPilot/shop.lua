@@ -1,4 +1,4 @@
-local cardView,revealed,observation = ...
+local cardView,record = ...
 local executor = {}
 local kinds = {
     buy={label='购买',button='buy_from_shop',gate='can_buy'},
@@ -12,16 +12,10 @@ local function affordable(cost)
     return cost == 0 or cost <= G.GAME.dollars-G.GAME.bankrupt_at
 end
 
-local function destination(card)
-    if card.ability.set=='Joker' then return G.jokers end
-    if card.ability.consumeable then return G.consumeables end
-    if card.ability.set=='Default' or card.ability.set=='Enhanced' then return G.deck end
-end
-
 -- check_for_buy_space posts an alert even when only asking for advice.
 local function restriction(card,buy)
     if buy then
-        local area = destination(card)
+        local area = record.destination(card)
         if not area then return '无法入库' end
         if not affordable(card.cost) then return '余额不足' end
         if area~=G.deck and #area.cards+1+card.ability.extra_slots_used>area.config.card_limit+card.ability.card_limit then
@@ -100,7 +94,7 @@ end
 
 local function nameOf(card)
     local center = card.config.center
-    if destination(card)==G.deck and center.key~='m_stone' then
+    if record.destination(card)==G.deck and center.key~='m_stone' then
         return localize(card.base.suit,'suits_singular')..localize(card.base.value,'ranks')
     end
     return localize{type='name_text',set=center.set,key=center.key}
@@ -224,70 +218,6 @@ function executor.matches(selected,action)
     return true
 end
 
-function shop.contains(area,target)
-    for _,card in ipairs(area.cards) do if card==target then return true end end
-    return false
-end
-
--- What shows that the game settled the transaction it accepted: the same
--- card in its new place, the counters and the balance.
-local function proof(kind,card,price)
-    local game=G.GAME
-    local scores=game.round_scores
-    local after=game.dollars+(kind=='sell' and price or -price)
-    if kind=='buy' then
-        local area,count=destination(card),scores.cards_purchased.amt+1
-        return function()
-            return card.area==area and shop.contains(area,card) and scores.cards_purchased.amt==count and game.dollars==after
-        end
-    elseif kind=='sell' then
-        local old=card.area
-        return function() return game.dollars==after and card.area~=old and not shop.contains(old,card) end
-    elseif kind=='reroll' then
-        local count,area,stock=scores.times_rerolled.amt+1,G.shop_jokers,{}
-        for i,item in ipairs(area.cards) do stock[i]=item end
-        return function()
-            if scores.times_rerolled.amt~=count or game.dollars~=after then return false end
-            if G.shop_jokers~=area or #area.cards~=game.shop.joker_max then return false end
-            for _,item in ipairs(stock) do if item.area==area or shop.contains(area,item) then return false end end
-            return true
-        end
-    end
-    local old=G.shop
-    return function() return not G.shop and old.REMOVED and G.STATE==G.STATES.BLIND_SELECT end
-end
-
--- Observe the same native boundary for a player click and a single step.
-local function observe(kind,lock)
-    local key=kinds[kind].button
-    local native=G.FUNCS[key]
-    G.FUNCS[key]=function(e,...)
-        local point=observation()
-        if not point or not point.shop or G.STATE~=G.STATES.SHOP then return native(e,...) end
-        local card,price=nil,0
-        if kind=='buy' then
-            card=e.config.ref_table
-            if e.config.id=='buy_and_use' or card.area~=G.shop_jokers or not destination(card) then return native(e,...) end
-            price=card.cost
-        elseif kind=='sell' then
-            card=e.config.ref_table
-            if card.area~=G.jokers and card.area~=G.consumeables or not revealed(card) then return native(e,...) end
-            price=card.sell_cost
-        elseif kind=='reroll' then price=point.rerollCost end
-        local confirm=proof(kind,card,price)
-        local result=native(e,...)
-        if result~=false and (not lock or G.CONTROLLER.locks[lock]) then
-            point.submitted,point.receipt=true,confirm
-        end
-        return result
-    end
-end
-observe('buy')
-observe('sell','selling_card')
-observe('reroll','shop_reroll')
-observe('leave','toggle_shop')
-
-local function unconfirmed() return false end
 function executor.send(selected,action)
     local nextCard = action.cancel or action.pick
     if nextCard then
@@ -303,9 +233,7 @@ function executor.send(selected,action)
         nextCard:click()
         return
     end
-    action.shop.submitted=true
-    action.node:click()
-    return action.shop.receipt or unconfirmed
+    return record.commit(action.node.click,action.node)
 end
 -- Pack offers use the same balance floor, public terms and native controls.
 shop.affordable,shop.stickers,shop.nameOf,shop.locate = affordable,stickers,nameOf,locate

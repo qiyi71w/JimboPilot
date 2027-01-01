@@ -1,7 +1,7 @@
 local scene, speed, environment = ...
 local preference = 'jimbopilot-mode'
 local guidance = {enabled=love.filesystem.read(preference) ~= 'off', visible=true}
-local source, standing, down, run, profile, point, request, action, expired, settled
+local source, standing, follow, down, run, profile, point, request, action, expired, settled
 
 -- `reason` tells why there is no advice, `hint` what the player can do.
 -- `manual` is advice in words, for what the player has to carry out.
@@ -34,8 +34,8 @@ local function current()
 end
 
 local function retire()
-    expired = action and (point.phase=='hand' or action.shop or action.pack or action.kind=='reorder') and not point.submitted
-        and run==currentRun() and scene.phase()==point.phase
+    expired = action and (point.phase=='hand' or action.shop or action.pack or action.kind=='reorder')
+        and not scene.submitted(point) and run==currentRun() and scene.phase()==point.phase
     scene.release()
     point = nil
     return clear(expired and '指引已失效' or '等待就绪')
@@ -144,7 +144,7 @@ local function receive(token, result)
 end
 
 local function ask()
-    local view,reason = scene.page.read(point.phase)
+    local view,reason = scene.record.read(point.phase)
     if not view then return settle(reason) end
     local token = {start=love.timer.getTime(),waiting=expired and '指引失效，等待建议' or '等待建议'}
     clear(token.waiting)
@@ -163,9 +163,10 @@ function guidance.interrupt()
 end
 
 -- `status()` tells why the provider cannot be asked now and what comes next,
--- or returns nil. It can be left out.
-function guidance.setSource(provider, status)
-    source, standing, down = provider, status, nil
+-- or returns nil. `followed()` runs when the record has a new page although
+-- the advice still stands. Both can be left out.
+function guidance.setSource(provider, status, followed)
+    source, standing, follow, down = provider, status, followed, nil
     guidance.analyze()
 end
 
@@ -280,13 +281,19 @@ function guidance.update()
         if point.answered then
             if point.pack and not guidance.manual then skipHint() end
         elseif request then check() end
-        return
+        -- Advice follows its cards to other places, but each move is a
+        -- command of its own and needs its page.
+        if not action or not scene.record.changed() then return end
     end
     local phase = scene.phase()
     if not phase or not scene.ready(phase) then return end
     -- One quiet frame can fall between two animations. Trust the second.
     settled = phase
     if previous ~= phase then return end
+    if point then
+        if scene.record.read(phase) and follow then follow() end
+        return
+    end
     local reason
     point, reason = scene.capture(phase)
     if not point then return clear(reason) end

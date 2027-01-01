@@ -1,4 +1,4 @@
-local cardView,revealed,shop,observation = ...
+local cardView,revealed,shop,record = ...
 local effect = assert(SMODS.load_file('effect.lua'))()
 local pack,executor = {},{}
 local open,selectCard,use,pass = {gate='can_open'},{gate='can_select_card'},{gate='can_use_consumeable'},{gate='can_skip_booster'}
@@ -236,62 +236,6 @@ function executor.matches(state,plan)
     return true
 end
 
-local function usage(key)
-    local record=G.GAME.consumeable_usage[key]
-    return record and record.count or 0
-end
-
--- Observe the same accepted actions for window clicks and grants.
-local function observe(button)
-    local native=G.FUNCS[button]
-    G.FUNCS[button]=function(node,...)
-        local point,card=observation(),node.config.ref_table
-        local kind=point and (button=='skip_booster' and 'pass' or card.area==G.shop_booster and G.shop_booster and 'open'
-            or card.area==G.pack_cards and G.pack_cards and 'pick')
-        if not kind or kind~='pass' and not revealed(card) then return native(node,...) end
-        local game,box,area=G.GAME,G.booster_pack,G.pack_cards
-        local buying=kind=='open'
-        local choices=game.pack_choices
-        local count,balance=game.round_scores.cards_purchased.amt,game.dollars
-        local price,key,dest,used
-        if buying then price=card.cost
-        elseif kind=='pick' then
-            if card.ability.consumeable then
-                key=card.config.center.key
-                used=usage(key)
-            else dest=card.ability.set=='Joker' and G.jokers or G.deck end
-        end
-        local result=native(node,...)
-        local confirm
-        if buying then
-            if not card.opening or card.area==G.shop_booster or game.round_scores.cards_purchased.amt~=count+1 then return result end
-            confirm=function()
-                return game.dollars==balance-price and game.round_scores.cards_purchased.amt==count+1
-                    and G.booster_pack and G.booster_pack~=box and G.pack_cards and G.pack_cards~=area
-                    and game.pack_choices>0 and G.pack_cards.cards and #G.pack_cards.cards>0 and pack.ready()
-            end
-        else
-            if kind=='pick' then
-                if not G.CONTROLLER.locks.use or card.area==area or used and usage(key)~=used+1
-                    or dest and (card.area~=dest or not shop.contains(dest,card)) then return result end
-            elseif not box or (game.STOP_USE or 0)<=0 then return result end
-            local back=game.PACK_INTERRUPT
-            confirm=function()
-                if dest and (card.area~=dest or not shop.contains(dest,card)) then return false end
-                if kind=='pick' and choices>1 then
-                    return G.booster_pack==box and G.pack_cards==area and game.pack_choices==choices-1
-                end
-                return box.REMOVED and not G.booster_pack and G.STATE==back and not game.PACK_INTERRUPT
-            end
-        end
-        point.submitted,point.receipt=true,confirm
-        return result
-    end
-end
-observe('use_card')
-observe('skip_booster')
-
-local function unknown() return false end
 function executor.send(state,plan)
     local card=plan.cancel or plan.pick
     if card then
@@ -299,8 +243,6 @@ function executor.send(state,plan)
         card:click()
         return
     end
-    plan.pack.submitted=true
-    plan.node:click()
-    return plan.pack.receipt or unknown
+    return record.commit(plan.node.click,plan.node)
 end
 return pack

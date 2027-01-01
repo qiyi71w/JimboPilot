@@ -4,14 +4,16 @@ local scene = assert(SMODS.load_file('scene.lua'))(speed)
 local pipe = assert(SMODS.load_file('pipe.lua'))(SMODS.current_mod.path..'bin/')
 local service = assert(SMODS.load_file('service.lua'))(assert(SMODS.load_file('package.lua'))(), pipe)
 local guidance = assert(SMODS.load_file('guidance.lua'))(scene, speed, environment)
-local step = assert(SMODS.load_file('step.lua'))(guidance, speed)
-local advice = assert(SMODS.load_file('advice.lua'))(guidance, service, scene.page)
-JimboPilot = {speed = speed, guidance = guidance, step = step, service = service, page = scene.page, advice = advice}
-guidance.setSource(advice.request, service.text)
+local record = scene.record
+local step = assert(SMODS.load_file('step.lua'))(guidance, speed, record)
+local advice = assert(SMODS.load_file('advice.lua'))(guidance, service, scene.page, record)
+JimboPilot = {speed = speed, guidance = guidance, step = step, service = service, page = scene.page, record = record, advice = advice}
+guidance.setSource(advice.request, service.text, advice.follow)
 
 local update = love.update
 function love.update(dt)
     update(dt)
+    record.update()
     speed.update()
     -- Before the step: a package that failed withdraws its grant in this same frame.
     service.update(environment.supported and guidance.enabled and speed.playing() and G.GAME.stake)

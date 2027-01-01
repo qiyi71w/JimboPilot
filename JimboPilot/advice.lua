@@ -1,6 +1,6 @@
 -- Advice from the inference package: registers each page, asks about it once and puts the answer into the terms
 -- of guidance. Nothing here acts on the game. Guidance decides whether an answer still applies.
-local guidance, service, page = ...
+local guidance, service, page, record = ...
 local now, null = love.timer.getTime, page.null
 -- Seconds for a registration, and again for the advice.
 local WAIT = 20
@@ -9,10 +9,15 @@ local zones = {'hand','jokers','consumables','shop_jokers','shop_vouchers','shop
 -- Dice of our own, so that the game's never notice.
 local dice = love.math.newRandomGenerator(os.time(), math.floor(now()*1e6)%2^32)
 local run, game
-local pages, asks = 0, 0
--- The page last handed over. It has an `id` once it was asked about. `due` is when its answer is late; `earlier`
--- the same for a page the player has left since, until the package shows a sign of life.
+local asks = 0
+-- `held` is the page of the record that the package has or is being told of, `lost` why it has none. Once it has
+-- answered, the page keeps its `counts`, as the text they came in. Pages in `line` are still to be told.
+local held, lost = nil, 'restart'
+local line = {}
+-- The question about the newest page. It has an `id` once it was asked.
 local pending
+-- When the newest message is late; `earlier` the same for one before it, until the package shows a sign of life.
+local due, earlier
 
 -- What the package calls a command, and what guidance calls it. Without a `kind` it can only be put into words.
 local commands = {
@@ -130,9 +135,12 @@ local function translate(p, answer)
     return {manual={label='先移 '..#moves..' 张牌，再'..text,lines=lines}}
 end
 
-local function send(message, late)
-    message.v, pending.due = service.protocol, {at=now()+WAIT,reason=late}
-    service.send(page.encode(message))
+-- `counts` is text of the package's own. It goes back as it came.
+local function send(message, late, counts)
+    message.v = service.protocol
+    earlier, due = earlier or due, {at=now()+WAIT,reason=late}
+    local text = page.encode(message)
+    service.send(counts and '{"counts":'..counts..','..text:sub(2) or text)
 end
 
 local function answer(p, result)
@@ -145,64 +153,95 @@ end
 local reasons = {terminal='推理包没有找到可选动作', unsupported='推理包不支持这个局面', page='推理包不支持这个局面',
     action='推理包的动作无法识别'}
 local function refuse(p, code)
-    pending = nil
+    pending, due = nil, nil
     local known = type(code) == 'string' and #code <= 24 and code:match('^[%w_-]+$')
     answer(p,{refused=known and reasons[code] or '推理包未能分析'..(known and '（'..code..'）' or '')})
+end
+
+-- Registers what stands in line. The counts go on from the page before, through the one command in between. With
+-- no command they are handed back unchanged, which has to wait until the package has told them.
+local function tell()
+    while line[1] do
+        local p = line[1]
+        local command, counts = null, nil
+        if p.after then
+            if not held or held.n ~= p.after then p.after, p.reason = nil, lost
+            elseif p.command then command = p.command
+            elseif held.counts then counts = held.counts
+            else return end
+        end
+        table.remove(line,1)
+        held = p
+        send({op='page',game=game,n=p.n,command=command,turned=command ~= null and p.turned or {},visible=p.view,
+            counts=not counts and null or nil},'推理包读取局面超时',counts)
+    end
+end
+
+-- The advice still stands, but the table it is for has a new page.
+function advice.follow()
+    line[#line+1] = record.page
+    tell()
 end
 
 -- The boundary of guidance: `view` is the settled page, `reply` takes what the package says about it.
 function advice.request(view, reply)
     if run ~= G.GAME then
-        run, game = G.GAME, ('%08x%08x'):format(dice:random(0,2^32-1),dice:random(0,2^32-1))
+        run, game, line = G.GAME, ('%08x%08x'):format(dice:random(0,2^32-1),dice:random(0,2^32-1)), {}
     end
     local targets = {}
     for _,zone in ipairs(zones) do
         targets[zone] = {}
         for i=1,#view[zone] do targets[zone][i] = zone..':'..i end
     end
-    pages = pages+1
-    pending = {view=view,reply=reply,targets=targets,game=game,n=pages,earlier=pending and (pending.earlier or pending.due)}
-    send({op='page',game=game,n=pages,command=null,turned={},visible=view,counts=null},'推理包读取局面超时')
+    pending = {page=record.page,view=view,reply=reply,targets=targets}
+    advice.follow()
 end
 
 local function ask(p)
     asks = asks+1
-    p.id, p.point = asks, tostring(p.n)
-    send({op='ask',game=p.game,point=p.point,id=p.id,page=p.n,targets=p.targets,previous=null,ready=true,think=false},
-        '推理包给出建议超时')
+    p.id, p.point = asks, tostring(p.page.n)
+    send({op='ask',game=game,point=p.point,id=p.id,page=p.page.n,targets=p.targets,previous=p.page.previous or null,
+        ready=true,think=false},'推理包给出建议超时')
 end
 
 -- Anything not about the last page is late or meant for nobody, and changes nothing.
-service.onMessage(function(m)
+service.onMessage(function(m, text)
     local p, event = pending, m.event
-    if not p then return end
-    p.earlier = nil
-    local here = m.game == p.game and m.n == p.n
-    -- A page it could not even read is rejected without its address.
-    if event == 'page-error' and here or event == 'reject' and not p.id and m.id == nil then return refuse(p,m.code) end
-    if not p.id then
-        if event == 'page' and here then ask(p) end
+    earlier = nil
+    if held and not held.counts then
+        local here = m.game == game and m.n == held.n
+        if event == 'page' and here then
+            held.counts, due = service.member(text,'counts'), nil
+            tell()
+            if p and p.page == held then ask(p) end
+        -- A page it could not even read is rejected without its address.
+        elseif event == 'page-error' and here or event == 'reject' and m.id == nil then
+            local refused = held
+            held, lost, due = nil, 'refused', nil
+            tell()
+            if p and p.page == refused then refuse(p,m.code) end
+        end
         return
     end
-    if m.game ~= p.game or m.id ~= p.id or m.point ~= p.point then return end
+    if not p or not p.id or m.game ~= game or m.id ~= p.id or m.point ~= p.point then return end
     if event == 'error' or event == 'reject' then refuse(p,m.code)
-    elseif event == 'immediate' and p.due then
-        p.due = nil
+    elseif event == 'immediate' and not p.told then
+        p.told, due = true, nil
         local result = translate(p,m.action)
         if result then answer(p,result) else refuse(p,'action') end
     elseif event == 'end' then
-        if p.due then refuse(p,m.reason) else pending = nil end
+        if not p.told then refuse(p,m.reason) else pending = nil end
     end
 end)
 
 service.onFault(function()
-    pending = nil
+    pending, held, lost, line, due, earlier = nil, nil, 'restart', {}, nil, nil
     guidance.withdraw(advice.request)
 end)
 
 function advice.update()
-    local due = pending and (pending.earlier or pending.due)
-    if due and now() >= due.at then service.fault(due.reason) end
+    local first = earlier or due
+    if first and now() >= first.at then service.fault(first.reason) end
 end
 
 return advice

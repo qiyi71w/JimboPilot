@@ -72,6 +72,8 @@ local function describe(card,owned)
     return face
 end
 
+page.describe = describe
+
 -- What nobody can tell apart leaves as one list, ordered by content alone.
 local function inventory(cards)
     local text = {}

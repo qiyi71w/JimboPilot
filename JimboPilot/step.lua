@@ -1,4 +1,4 @@
-local guidance, speed = ...
+local guidance, speed, record = ...
 local step = {}
 local now = love.timer.getTime
 local job, receipt, noticeUntil
@@ -58,7 +58,8 @@ function step.recheck()
         step.cancel()
         return false
     end
-    return plan.ready and available() and ticket == job
+    -- What was done before needs its page first, or it could not be counted.
+    return plan.ready and available() and not record.changed() and ticket == job
 end
 
 function step.wake(ticket)
