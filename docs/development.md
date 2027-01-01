@@ -238,13 +238,19 @@ python3 tests/results.py --luajit "$LUAJIT" --json "$CACHE/smods/libs/json/json.
 - `rules`：每种结束方式、对局类型、决策的推演记录和档案。
 - `many`：两万局的列表能读出，并给出读取和刷新的耗时。
 - `full`：磁盘写满后恢复，没写进去的结果补上，原有内容不变。
-- `cuts`：在写入的每一个字节处中断，再把列表的每一个字节逐个改坏。原有内容逐字节不变，结果不丢失、不重复。
+- `queue`：写不进去时换档案、连续结束几局、只写进半行，恢复后各补一次。
+- `journal`、`overflow`：进行中的文件有坏行，数字溢出。有提示，原内容保留，只结算一次。
+- `legacy`、`untouched`：没有标识的旧存档，以及开局后没有操作就存下的存档。
+- `scores`：出牌结算后更新最高单手，不每帧写。
+- `deleted`：删除当前或另一个档案，包括还有内容没写、删除前有坏行，以及在分界行的每一个字节处中断。
+- `page`、`notice`：换档案和筛选值消失后的战绩页；结果页、隐藏面板和关闭助手时的提示。
+- `cuts`：一局从开始到失败，在写入的每一个字节处强制结束。列表里原有的行逐字节不变；新的一局最多一条，带结果的一行完整写进任一文件后，结果就不会丢。再把列表的每一个字节逐个换成无效字节，受影响的只有那一行。没有测试断电或磁盘自身丢失已写入的数据。
 
 真机使用 `tests/client/results.lua`，玩家的动作与 `H` 共用：
 
 ```sh
 run --build "$PACKAGE" --limit 600 G-Ends-24 G-Types-24 G-Steps-24 G-Look-24
-# 下面三个用例由几个客户端接着跑，直到 evidence/again 不再出现。
+# 下面的用例由几个客户端接着跑，直到 evidence/again 不再出现。
 chain() {
     last=
     while :; do
@@ -253,7 +259,7 @@ chain() {
         [ -s "$last/evidence/again" ] || break
     done
 }
-chain G-Kill-24; chain G-Profile-24; chain G-Fault-24
+chain G-Kill-24; chain G-Profile-24; chain G-Fault-24; chain G-Delete-24; chain G-Old-24
 ```
 
 - `Ends`：重开、另开新局、从主菜单盖掉存档、失败和通关，再打进无尽模式。
@@ -261,7 +267,9 @@ chain G-Kill-24; chain G-Profile-24; chain G-Fault-24
 - `Steps`：全部单步。建议来自测试用的假推理包。
 - `Kill`：出牌后、结算途中强制结束后继续，存档丢失，写到半行时强制结束，复制回来的存档再打一遍。
 - `Profile`：两个档案互不混用，重启后仍在。第二个客户端可以用改过版本号的模组。
-- `Fault`：文件夹不可写和文件损坏。用到 `chmod`，只在 Linux 运行。
+- `Delete`：停在明细时换档案，再从界面删除当前档案和另一个档案，重启后核对。
+- `Old`：没有操作就存下的对局继续后全程单步，以及去掉标识的商店存档继续后不操作就退出。
+- `Fault`：文件夹不可写和文件损坏，包括结果页、隐藏面板和关闭助手时的提示。用到 `chmod`，只在 Linux 运行。
 - `Look`：空数据、长列表、筛选和明细在三种窗口大小下的画面。列表是构造的。
 
 ## 公开页面实机检查
