@@ -6,12 +6,10 @@ local now, null = love.timer.getTime, page.null
 local WAIT = 20
 local advice = {}
 local zones = {'hand','jokers','consumables','shop_jokers','shop_vouchers','shop_booster','pack_cards'}
--- Dice of our own, so that the game's never notice.
-local dice = love.math.newRandomGenerator(os.time(), math.floor(now()*1e6)%2^32)
 local run, game
 local asks = 0
--- `held` is the page of the record that the package has or is being told of, `lost` why it has none. Once it has
--- answered, the page keeps its `counts`, as the text they came in. Pages in `line` are still to be told.
+-- `held` is the page of the record that the package was told of last, `lost` why it has none. Once it has answered,
+-- the page keeps its `counts`, as the text they came in. Pages in `line` are still to be told.
 local held, lost = nil, 'restart'
 local line = {}
 -- The question about the newest page. It has an `id` once it was asked.
@@ -135,12 +133,12 @@ local function translate(p, answer)
     return {manual={label='先移 '..#moves..' 张牌，再'..text,lines=lines}}
 end
 
--- `counts` is text of the package's own. It goes back as it came.
-local function send(message, late, counts)
+-- `raw` is JSON that goes in front as it is.
+local function send(message, late, raw)
     message.v = service.protocol
     earlier, due = earlier or due, {at=now()+WAIT,reason=late}
     local text = page.encode(message)
-    service.send(counts and '{"counts":'..counts..','..text:sub(2) or text)
+    service.send(raw and '{'..raw..','..text:sub(2) or text)
 end
 
 local function answer(p, result)
@@ -158,22 +156,41 @@ local function refuse(p, code)
     answer(p,{refused=known and reasons[code] or '推理包未能分析'..(known and '（'..code..'）' or '')})
 end
 
+-- The counts are text of the package's own and go back as they came. So does what a saved run held.
+local function register(p, command, counts)
+    held = p
+    local turned = command and p.turned or '[]'
+    if type(turned) == 'table' then turned = page.encode(turned) end
+    send({op='page',game=game,n=p.n,command=command or null},'推理包读取局面超时',
+        ('"counts":%s,"turned":%s,"visible":%s'):format(counts or 'null',turned,p.text))
+end
+
 -- Registers what stands in line. The counts go on from the page before, through the one command in between. With
 -- no command they are handed back unchanged, which has to wait until the package has told them.
 local function tell()
     while line[1] do
         local p = line[1]
-        local command, counts = null, nil
-        if p.after then
-            if not held or held.n ~= p.after then p.after, p.reason = nil, lost
-            elseif p.command then command = p.command
-            elseif held.counts then counts = held.counts
+        local before, command, counts = p.before, nil, nil
+        if before then
+            local here = held == before
+            if not here and not before.counts then
+                record.refused(p)
+                p.after, p.command, p.reason = nil, nil, lost
+            elseif p.command then
+                -- A new package has to be told of the page that the command was given on.
+                if not here then
+                    before.tried = true
+                    register(before,nil,before.counts)
+                    if held ~= before then return end
+                end
+                command = p.command
+            elseif before.counts then
+                counts = before.counts
+                before.tried = before.tried or not here
             else return end
         end
         table.remove(line,1)
-        held = p
-        send({op='page',game=game,n=p.n,command=command,turned=command ~= null and p.turned or {},visible=p.view,
-            counts=not counts and null or nil},'推理包读取局面超时',counts)
+        register(p,command,counts)
     end
 end
 
@@ -185,9 +202,7 @@ end
 
 -- The boundary of guidance: `view` is the settled page, `reply` takes what the package says about it.
 function advice.request(view, reply)
-    if run ~= G.GAME then
-        run, game, line = G.GAME, ('%08x%08x'):format(dice:random(0,2^32-1),dice:random(0,2^32-1)), {}
-    end
+    if run ~= G.GAME then run, game, line = G.GAME, G.GAME.jimbopilot, {} end
     local targets = {}
     for _,zone in ipairs(zones) do
         targets[zone] = {}
@@ -204,23 +219,45 @@ local function ask(p)
         ready=true,think=false},'推理包给出建议超时')
 end
 
--- Anything not about the last page is late or meant for nobody, and changes nothing.
+-- The counts of a page belong to it even if the player has gone on since.
+local function counted(n, counts)
+    local p = held
+    while p and p.n ~= n do p = p.before end
+    if not p or p.counts then return end
+    -- Without a command these are the counts of the page before.
+    p.tried = not p.command and p.before and p.before.tried
+    p.counts, p.before = counts, nil
+end
+
+-- The package holds no page any more. One that went on from earlier counts is registered anew without them, and
+-- what was said before is void along with its grant. One that started empty has no advice.
+local function refused(code)
+    local p, last = pending, held
+    local fresh = not last.before
+    record.refused(last)
+    held, lost, due = nil, 'refused', nil
+    if p and p.page.n > last.n then tell()
+    elseif fresh and p and p.page == last then refuse(p,code)
+    else
+        pending, line = nil, {}
+        guidance.withdraw(advice.request)
+    end
+end
+
+-- Anything not about the last page is late or meant for nobody, and changes nothing but what is known of that page.
 service.onMessage(function(m, text)
     local p, event = pending, m.event
     earlier = nil
     if held and not held.counts then
         local here = m.game == game and m.n == held.n
-        if event == 'page' and here then
-            held.counts, due = service.member(text,'counts'), nil
+        if event == 'page' and m.game == game then
+            counted(m.n,service.member(text,'counts'))
+            if not here then return end
+            due = nil
             tell()
             if p and p.page == held then ask(p) end
         -- A page it could not even read is rejected without its address.
-        elseif event == 'page-error' and here or event == 'reject' and m.id == nil then
-            local refused = held
-            held, lost, due = nil, 'refused', nil
-            tell()
-            if p and p.page == refused then refuse(p,m.code) end
-        end
+        elseif event == 'page-error' and here or event == 'reject' and m.id == nil then refused(m.code) end
         return
     end
     if not p or not p.id or m.game ~= game or m.id ~= p.id or m.point ~= p.point then return end
@@ -236,6 +273,7 @@ end)
 
 service.onFault(function()
     pending, held, lost, line, due, earlier = nil, nil, 'restart', {}, nil, nil
+    record.resume()
     guidance.withdraw(advice.request)
 end)
 

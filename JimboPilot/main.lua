@@ -5,6 +5,7 @@ local pipe = assert(SMODS.load_file('pipe.lua'))(SMODS.current_mod.path..'bin/')
 local service = assert(SMODS.load_file('service.lua'))(assert(SMODS.load_file('package.lua'))(), pipe)
 local guidance = assert(SMODS.load_file('guidance.lua'))(scene, speed, environment)
 local record = scene.record
+assert(SMODS.load_file('saved.lua'))(record, scene.page)
 local step = assert(SMODS.load_file('step.lua'))(guidance, speed, record)
 local advice = assert(SMODS.load_file('advice.lua'))(guidance, service, scene.page, record)
 JimboPilot = {speed = speed, guidance = guidance, step = step, service = service, page = scene.page, record = record, advice = advice}

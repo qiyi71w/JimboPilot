@@ -11,6 +11,8 @@ local zones = {'hand','jokers','consumeables'}
 local pages, clicks, actor = 0, 0, 'player'
 -- `trying`: clicks that the game takes a moment later. `last`: the newest command. `held`: the card being dragged.
 local run, trying, last, held, closed
+-- The button whose own code is running.
+local pressed
 local departures = {hand=0,jokers=0}
 
 local function reset()
@@ -73,6 +75,11 @@ local function accept(entry)
     if row[3] then table.remove(row,2) end
 end
 
+-- Takes down the clicks that the game has come to accept.
+local function accepted()
+    while trying[1] and trying[1].taken() do accept(table.remove(trying,1)) end
+end
+
 local function settled(entry)
     if not entry.settled and entry.at and entry.proof and entry.proof() then entry.settled = now() end
     return entry.settled ~= nil
@@ -92,7 +99,9 @@ local function observe(button, describe)
         local spec = node and node.UIBox and G.STAGE == G.STAGES.RUN and describe(node)
         if not spec then return native(node,...) end
         local entry = open(spec)
+        pressed = entry
         local result = native(node,...)
+        pressed = nil
         if spec.taken() then accept(entry)
         elseif spec.begun and spec.begun(result) then
             entry.taken = spec.taken
@@ -438,6 +447,63 @@ function record.commit(click, node)
     return entry ~= before and function() return settled(entry) end or unconfirmed
 end
 
+-- The newest page whose counts the package has told, and what was accepted since.
+local function known()
+    local p, since = record.page, {unpack(record.commands)}
+    while p and not p.counts do
+        if p.command then table.insert(since,1,{n=0,command=p.command,turned=p.turned,loaded=p.loaded}) end
+        p = p.before
+    end
+    return p, since
+end
+
+-- Nothing can go on from this page. A command that came out of a saved run goes with it: nobody can vouch for it.
+function record.refused(p)
+    p.before, p.counts = nil, nil
+    if p.loaded then p.previous = nil end
+end
+
+-- The package was replaced. The next page goes on from the last one whose counts are known. Counts that were handed
+-- to a new package before and did not get past that table are not tried again: they may be what ended it.
+function record.resume()
+    local p, since = known()
+    if not p or p.tried then
+        if p then p.counts = nil end
+        if record.page then record.refused(record.page) end
+        return
+    end
+    pages = pages+1
+    p.n, p.rows = pages, record.page.rows
+    record.page, record.commands = p, since
+end
+
+local function standing()
+    local rows = {}
+    for _,zone in ipairs(zones) do rows[zone] = {unpack(G[zone].cards)} end
+    return rows
+end
+
+-- What a saved run needs for its counts to go on: the page, its counts and the command accepted since. Nil if the
+-- next page would start from empty counts anyway.
+function record.kept()
+    accepted()
+    local p, since = known()
+    -- The game opens a pack once more when it goes on with a run that was saved at that click.
+    if G.action then since[#since+1] = pressed or {lost=true} end
+    local one = since[1]
+    if not p or closed or since[2] or one and one.lost or held and reordered(held.before,held.area.cards) then return end
+    return p, one
+end
+
+-- A run begins, or goes on after page `text` with its `counts` and the `command` accepted since.
+function record.begin(text, counts, command)
+    reset()
+    if not text then return end
+    pages = pages+1
+    record.page = {n=pages,text=text,counts=counts,turned={},rows=standing(),loaded=true}
+    record.commands[1] = command
+end
+
 -- Whether a new page is due before anything else may be counted.
 function record.changed()
     return record.commands[1] ~= nil or trying[1] ~= nil
@@ -445,7 +511,8 @@ function record.changed()
 end
 
 -- Reads the settled table. `after` is the number of the page whose counts go on, through `command` if there was
--- one. Without it the counts start empty, and `reason` tells why:
+-- one. `before` is that page itself, until the package has told the counts of this one. Without it the counts start
+-- empty, and `reason` tells why:
 --   start    the first page of a run, or the first after the assistant joined it
 --   closed   something was done while the assistant was off
 --   hurried  more than one command since the last page
@@ -457,17 +524,17 @@ function record.read(phase)
     if not view then return nil, refusal end
     local one, newest = commands[1], commands[2] or commands[1]
     pages = pages+1
-    local p = {n=pages,view=view,rows={},turned={}}
+    local p = {n=pages,view=view,text=page.encode(view),rows=standing(),turned={}}
     if newest then p.previous = newest.command elseif before then p.previous = before.previous end
-    for _,zone in ipairs(zones) do p.rows[zone] = {unpack(G[zone].cards)} end
     if not before then p.reason = 'start'
     elseif off then p.reason = 'closed'
     elseif commands[2] then p.reason = 'hurried'
-    elseif one and one.lost or not one and not (same(before.rows.hand,p.rows.hand) and same(before.rows.jokers,p.rows.jokers)) then
+    elseif one and one.lost or not one and not (same(before.rows.hand,p.rows.hand) and same(before.rows.jokers,p.rows.jokers))
+        or not one and before.loaded and before.text ~= p.text then
         p.reason = 'unknown'
     else
-        p.after = before.n
-        if one then p.command, p.turned = one.command, one.turned end
+        p.after, p.before = before.n, before
+        if one then p.command, p.turned, p.loaded = one.command, one.turned, one.loaded end
     end
     record.page = p
     return view
@@ -475,7 +542,7 @@ end
 
 function record.update()
     if run ~= G.GAME then return reset() end
-    while trying[1] and trying[1].taken() do accept(table.remove(trying,1)) end
+    accepted()
     if held and G.CONTROLLER.dragging.target ~= held.card then
         local was = held
         held = nil
