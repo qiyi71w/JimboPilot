@@ -126,7 +126,7 @@ local function receive(token, result)
     token.revision = rev
     if result.kept then
         if not action then return false end
-        if token.more == 'rollout' then guidance.elapsed = love.timer.getTime()-token.start end
+        guidance.elapsed = love.timer.getTime()-token.start
         token.more = result.more
         if result.details and action.kind~='discard' then action.details = details(result.details) end
         return true

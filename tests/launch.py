@@ -34,7 +34,7 @@ PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=
                 dict.fromkeys(('Fatal', 'Follow'), ['driven']),
                 E=dict.fromkeys(('Ends', 'Twins', 'Order', 'Hidden', 'Reasons', 'Unclear', 'Guard', 'Look', 'Marks', 'Sizes', *(
                     f'{name}{speed}' for name in ('Redeem', 'Use', 'Boss', 'Sell', 'Item', 'Moves') for speed in (1, 4))), ['driven']),
-                F=dict.fromkeys(('Play', 'Loss', 'Drop', 'Deep', 'White', 'Amid')) | dict(Begin=['silent']) |
+                F=dict.fromkeys(('Play', 'Loss', 'Drop', 'Deep', 'White', 'Locked', 'Amid')) | dict(Begin=['silent']) |
                 dict.fromkeys(('Cuts1', 'Cuts4', 'Keys', 'Away', 'Wait', 'Fault', 'Unclear', 'Unlock', 'Gaps', 'Win', 'Look', 'Results',
                                'Revise', 'Limit', 'Minute', 'Halt', 'Strategy', 'Show'), ['driven']),
                 G=dict.fromkeys(('Ends', 'Types', 'Kill', 'Profile', 'Fault', 'Look', 'Delete', 'Old')) |

@@ -341,19 +341,23 @@ end
 
 local function details(plan)
     local d=plan and plan.details
+    local where=plan and not guide.visible and direction(plan)
     if not d then
-        local where=plan and not guide.visible and direction(plan)
         if where then text(where,12,197,188,17) end
         return
     end
     if not pages[d] then pages[d],detailPage=rows(d),1 end
     local detailRows=pages[d]
-    -- The fifth row takes the place of the page buttons.
-    local size=#detailRows<=5 and 5 or 4
-    local count=math.ceil(#detailRows/size)
+    -- Where the next click goes takes the first of five rows, and keeps it while there is none. The page buttons take the last.
+    local above=guide.visible and 0 or 1
+    if where then text(where,12,168,188,17) end
+    local size=5-above
+    if #detailRows>size then size=size-1 end
+    local count=math.max(1,math.ceil(#detailRows/size))
+    detailPage=math.min(detailPage,count)
     for i=1,size do
         local line=detailRows[(detailPage-1)*size+i]
-        if line then text(line,14,145+i*23,184,16,paper,true) end
+        if line then text(line,14,145+(i+above)*23,184,16,paper,true) end
     end
     if count>1 then
         button('prev','上一页',10,252,65,nil,detailPage==1)

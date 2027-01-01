@@ -19,7 +19,7 @@ local line = {}
 -- The question about the newest page. It has an `id` once it was asked. Once it is `told` the immediate advice, it stays
 -- for what a rollout makes of that, until `limit`. What comes later is void, and the question only waits for its end.
 local pending
--- When the newest message is late; `earlier` the same for one before it, until the package shows a sign of life.
+-- When the newest message is late; `earlier` is the soonest of those before it, until the package shows a sign of life.
 local due, earlier
 
 -- What the package calls a command, and what guidance calls it.
@@ -77,10 +77,16 @@ local function translate(p, answer)
     return action
 end
 
+-- A rollout has longer than any message after it.
+local function sooner(a, b)
+    if not a or b and b.at < a.at then return b end
+    return a
+end
+
 -- `raw` is JSON that goes in front as it is.
 local function send(message, late, raw)
     message.v = service.protocol
-    earlier, due = earlier or due, {at=now()+WAIT,reason=late}
+    earlier, due = sooner(earlier,due), {at=now()+WAIT,reason=late}
     local text = page.encode(message)
     service.send(raw and '{'..raw..','..text:sub(2) or text)
 end
@@ -88,7 +94,10 @@ end
 local function answer(p, result)
     p.revision = (p.revision or 0)+1
     result.protocol, result.revision = 1, p.revision
-    return p.reply(result)
+    local taken = p.reply(result)
+    -- What the results count is what the panel shows.
+    if taken and not result.refused then advice.point.seconds = guidance.elapsed end
+    return taken
 end
 
 -- Whatever the package calls it, there is no advice for this page and no second question about it.
@@ -183,12 +192,14 @@ local function advise(p, m, text, more, details)
     local action = service.member(text,'action')
     local steps = action and service.member(action,'steps')
     if p.told and steps == p.steps then
-        if answer(p,{kept=true,more=more,details=details}) then advice.point.seconds = now()-advice.point.start end
+        answer(p,{kept=true,more=more,details=details})
         return
     end
     action = translate(p,m.action)
     if not action then return refuse(p,'action') end
-    if answer(p,{action=action,more=more,details=details}) or not p.told then advice.point.seconds = now()-advice.point.start end
+    answer(p,{action=action,more=more,details=details})
+    -- Advice that came too late for the player was waited for all the same.
+    advice.point.seconds = advice.point.seconds or now()-advice.point.start
     p.steps = steps
 end
 
@@ -271,7 +282,7 @@ end)
 
 function advice.update()
     choose()
-    local first, p = earlier or due, pending
+    local first, p = sooner(earlier,due), pending
     if first and now() >= first.at then service.fault(first.reason)
     elseif p and p.limit and now() >= p.limit then
         p.limit = nil
