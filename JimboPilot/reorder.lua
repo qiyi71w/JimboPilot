@@ -159,7 +159,7 @@ function executor.send(state,a)
     move(area.cards,a.from,a.to)
     area:set_ranks()
     area:align_cards()
-    local confirm = record.moved(area,before)
+    local confirm = record.moved(area,before,a.card)
     if confirm() and a.index<#a.steps then
         a.index, a.ready = a.index+1, false
         return

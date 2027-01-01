@@ -326,34 +326,42 @@ function record.leave(card)
     end
 end
 
--- From where to where one card went, if that is all that happened.
-local function shift(before, after)
-    if #before ~= #after then return end
-    local first, final
-    for i,card in ipairs(before) do
-        if after[i] ~= card then first, final = first or i, i end
+-- From where to where this card went, if nothing else happened to the row. The order alone could not tell which of
+-- two neighbours was moved.
+local function shift(before, after, card)
+    local from, to = place(before,card), place(after,card)
+    if not from or not to or #before ~= #after then return end
+    local i = 0
+    for _,other in ipairs(before) do
+        if other ~= card then
+            i = i+1
+            if i == to then i = i+1 end
+            if after[i] ~= other then return end
+        end
     end
-    local right, left = after[final] == before[first], after[first] == before[final]
-    for i=first,final-1 do
-        right = right and after[i] == before[i+1]
-        left = left and after[i+1] == before[i]
-    end
-    if right then return first, final end
-    if left then return final, first end
+    return from, to
 end
 
--- Takes down what changed the order of a row: `text` for one of the sort buttons, else a card that was moved.
--- Without a name for it the next page starts from empty counts. Returns what tells when the move is settled.
-local function arranged(area, before, by, text)
-    local after, zone = area.cards, area == G.hand and 'hand' or 'jokers'
-    local where, moved, at = {}, false, 0
+-- Whether the cards that are still there follow each other in another order.
+local function reordered(before, after)
+    local where, at = {}, 0
     for i,card in ipairs(after) do where[card] = i end
     for _,card in ipairs(before) do
         local i = where[card]
-        if i then moved, at = moved or i < at, i end
+        if i then
+            if i < at then return true end
+            at = i
+        end
     end
-    if not moved then return end
-    local from, to = shift(before,after)
+    return false
+end
+
+-- Takes down what was done to the order of a row: `text` for one of the sort buttons, else `card` was moved.
+-- Without a name for it the next page starts from empty counts. Returns what tells when the move is settled.
+local function arranged(area, before, by, card, text)
+    local after, zone = area.cards, area == G.hand and 'hand' or 'jokers'
+    local from, to
+    if card then from, to = shift(before,after,card) end
     local known = record.page and not record.commands[1]
     clicks = clicks+1
     local entry = {n=clicks,by=by,turned={},
@@ -377,17 +385,18 @@ local function arranged(area, before, by, text)
     return function() return settled(entry) end
 end
 
--- A single step has just moved a card of this row.
-function record.moved(area, before)
-    return arranged(area,before,'step')
+-- A single step has just moved this card in its row.
+function record.moved(area, before, card)
+    return arranged(area,before,'step',card)
 end
 
 for button,text in pairs({sort_hand_value='sort 0',sort_hand_suit='sort 1'}) do
     local native = G.FUNCS[button]
     G.FUNCS[button] = function(...)
-        local before = {unpack(G.hand.cards)}
+        local before, mode = {unpack(G.hand.cards)}, G.hand.config.sort
         local result = native(...)
-        arranged(G.hand,before,'player',text)
+        -- The page tells how the hand is sorted, and the next cards fall into place by it.
+        if G.hand.config.sort ~= mode or reordered(before,G.hand.cards) then arranged(G.hand,before,'player',nil,text) end
         return result
     end
 end
@@ -470,7 +479,7 @@ function record.update()
     if held and G.CONTROLLER.dragging.target ~= held.card then
         local was = held
         held = nil
-        arranged(was.area,was.before,'player')
+        if reordered(was.before,was.area.cards) then arranged(was.area,was.before,'player',was.card) end
     end
     if last then settled(last) end
 end

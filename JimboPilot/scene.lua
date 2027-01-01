@@ -175,6 +175,7 @@ function scene.capture(phase)
             point.areas[name] = list
         end
     end
+    point.sort = G.hand.config.sort
     if phase == 'hand' then scene.hand.capture(point) end
     scene.consume.capture(point)
     if phase == 'shop' then scene.shop.capture(point) end
@@ -235,8 +236,10 @@ function scene.current(point,action)
 end
 
 -- While cards are played from the hand, scene.current follows them to any
--- place. An answer in words names places, so it ends with the order it names.
+-- place. An answer in words names places, so it ends with the order it names,
+-- and with the way that order is kept.
 function scene.moved(point)
+    if point.sort ~= G.hand.config.sort then return true end
     for i,card in ipairs(point.areas.hand or {}) do if G.hand.cards[i] ~= card then return true end end
 end
 
