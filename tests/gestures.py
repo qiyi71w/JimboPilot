@@ -17,6 +17,10 @@ def step(event):
         return [('focus', 'root' if action == 'leave' else 'window')]
     if action in ('minimized', 'restored'):
         return [('show', action)]
+    if action == 'held':
+        # A key, if any, while the button is down.
+        key = hold(event['key'], event['hold']) if 'key' in event else []
+        return [('move', event['x'], event['y']), ('sleep', .3), ('down', 1), ('sleep', .3), *key, ('sleep', event['rest']), ('up', 1)]
     if action == 'key':
         return hold(event['choice'], event['hold'])
     if action == 'taps':

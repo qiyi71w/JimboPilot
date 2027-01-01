@@ -32,6 +32,8 @@ function record.read(...)
     for _,entry in ipairs(record.commands) do done[#done+1]=entry.command; note('command',entry.command,entry.by,entry.settled) end
     return read(...)
 end
+-- The last command of a run gets no page any more.
+local function rest() for _,entry in ipairs(record.commands) do done[#done+1]=entry.command; note('command',entry.command,entry.by,entry.settled) end end
 local function made() return record.made.auto end
 local total=0
 local function watch()
@@ -44,6 +46,37 @@ end
 
 -- Where a grant can be held or stopped, as in actions.lua.
 local gate={frames=0}
+-- What the pictures showed. Full auto never begins with what was in none of them, in any of these cases. `gate.prove`
+-- keeps the picture in which each kind of action was first seen.
+local seenIn,proven=setmetatable({},{__mode='k'}),{}
+local draw=love.draw
+function love.draw(...)
+    draw(...)
+    local p=guide.plan()
+    if p and p.ready and speed.visible() and not seenIn[p] then
+        seenIn[p]=gate.frames
+        if gate.prove and not proven[p.kind] then
+            proven[p.kind]=true
+            love.graphics.captureScreenshot('shown-'..p.kind..'.png')
+        end
+    end
+end
+local begin=step.start
+function step.start(by)
+    local p=by=='auto' and guide.plan()
+    local ok=begin(by)
+    if ok and p then
+        note('granted',p.kind,'seen in',seenIn[p],'done in',gate.frames)
+        assert(seenIn[p] and seenIn[p]<gate.frames or not love.graphics.isActive(),'done before it was shown')
+    end
+    return ok
+end
+local keyed
+local keypressed=love.keypressed
+function love.keypressed(k,...)
+    keypressed(k,...)
+    keyed={key=k,frame=G.FRAMES.MOVE,on=auto.on(),running=auto.running(),at=now()}
+end
 local wake,recheck,moved=step.wake,step.recheck,record.moved
 function step.wake(job)
     gate.job=job
@@ -165,7 +198,11 @@ local function cuts(rate)
         local base,n,spent,sent,hands=made(),#done,kit.spent(),record.sent,G.GAME.current_round.hands_left
         local f,t=gate.frames,now()
         local kept=where=='gap' and 1 or (where=='between' or where=='moved') and 1 or 2
-        local job
+        local job,aim
+        local function aimed()
+            local p=guide.plan()
+            return {node=guide.target() or G.buttons:get_UIE_by_ID('play_button'),cards={unpack(p.targets)}}
+        end
         if where=='between' or where=='commit' then
             gate.at=function()
                 local p=guide.plan()
@@ -174,14 +211,14 @@ local function cuts(rate)
             end
             gate.blocked=nil
         elseif where=='moved' then gate.moved=true
-        elseif where=='last' then gate.last=function() note('stopped after the last check'); step.stop() end
+        elseif where=='last' then gate.last=function() aim=aimed(); note('stopped after the last check'); step.stop() end
         elseif where=='return' then gate.back=true end
         input('key','F6')
         if where~='moved' and where~='last' and where~='return' then wait('auto',auto.running) end
         if where=='gap' then
             wait('in the gap',function() return made()-base==1 and not step.busy() and guide.plan() and guide.plan().ready and guide.plan().moves and guide.plan().final end)
             frames(3); job=gate.job
-        elseif where=='between' or where=='commit' then wait('held',function() return gate.blocked end,60)
+        elseif where=='between' or where=='commit' then wait('held',function() return gate.blocked end,60); aim=aimed()
         elseif where=='pending' then wait('given',function() return record.sent>sent end,60) end
         local stopped=now()
         if how=='key' then input('key','F10')
@@ -206,16 +243,30 @@ local function cuts(rate)
         end
         wait('own speed',function() return not speed.pending and not speed.override end)
         note('stopped',where,how,'kept',kept,after and 'played once' or 'nothing played','fps',(gate.frames-f)/(now()-t),now()-stopped)
-        for _,c in ipairs({unpack(G.hand.highlighted)}) do toggle(c) end
-        if where=='commit' or where=='between' or where=='last' then
-            -- The same aim with a new grant. The old one is still dead, and the new one acts once.
+        if not aim then for _,c in ipairs({unpack(G.hand.highlighted)}) do toggle(c) end
+        else
+            -- The same cards and the same button with a new grant. The old one is still dead, and the new one acts once.
             local asks=count.ask
-            policy=one; input('key','F4')
+            policy=function(a)
+                local cards={}
+                for i,c in ipairs(G.hand.cards) do
+                    for _,want in ipairs(aim.cards) do if c==want then cards[#cards+1]=ref(a,'hand',i) end end
+                end
+                assert(#cards==3)
+                return {{op='play',cards=cards}}
+            end
+            input('key','F4')
             wait('asked again',function() return count.ask>asks and question.page==record.page.n and guide.plan() and guide.plan().ready end)
             gate.at=committing; gate.blocked=nil
             on(); wait('held',function() return gate.blocked end,60)
-            local fresh=gate.job
-            assert(fresh~=job); stale(job)
+            local fresh,again=gate.job,aimed()
+            assert(fresh~=job and again.node==aim.node and guide.target()==aim.node,'another button')
+            for _,c in ipairs(again.cards) do
+                local same=false
+                for _,want in ipairs(aim.cards) do same=same or c==want end
+                assert(same and c.highlighted,'another card')
+            end
+            stale(job)
             policy=nil; free()
             wait('given',function() return record.sent>sent end,60)
             input('key','F10'); calm(); stale(job); stale(fresh)
@@ -262,6 +313,27 @@ function cases.Keys()
     told('推理包未能分析（invalid）'); shot('page-refused')
     mute,policy=false,one; input('key','F7'); play(); stale(job)
     job,spent=granted(),kit.spent()
+    free()
+    -- The title of the panel is in the player's hand, until all of the gesture is over. That is no takeover, but both
+    -- keys work.
+    local function title(key)
+        local w,h=love.graphics.getDimensions()
+        local u=math.min(w/1280,h/720)
+        keyed,gate.up=nil,nil
+        kit.send{choice='held',action='held',step=true,key=key,hold=.06,rest=4,x=w-222*u+60*u,y=math.min(h-214*u,h/2-148*u)+22*u}
+    end
+    local function between() wait('between',function() return not step.busy() and guide.plan() and guide.plan().ready and auto.running() end,60) end
+    setting(2); play(); between()
+    local n=#given; title()
+    assert(auto.running() and #given==n+1 and given[#given].at<gate.up-1); note('played with the title held')
+    for _,key in ipairs({'F7','F6'}) do
+        between(); play(); between(); job,n=gate.job,#given; title(key)
+        assert(not keyed.running and keyed.on==(key=='F7') and gate.up-keyed.at>3,key..' did nothing while the title was held')
+        assert(#given==n,'acted after '..key); note('off with the title held',key,gate.up-keyed.at)
+        quiet(1,'after that'); stale(job)
+        input('key',key); wait('auto',auto.running)
+    end
+    setting(0); job,spent=granted(),kit.spent()
     G.FUNCS.go_to_menu(); wait('main menu',function() return G.STAGE==G.STAGES.MAIN_MENU end,60)
     assert(not auto.on()); free(); stale(job); kit.menu()
     policy=function() return {{op='select'}} end
@@ -273,6 +345,23 @@ function cases.Keys()
     assert(not auto.on() and G.STATE==G.STATES.BLIND_SELECT)
 end
 
+local released=love.mousereleased
+function love.mousereleased(...) gate.up=now(); return released(...) end
+
+-- The ways to leave the table and to come back.
+local function menu(open)
+    input('key','Escape')
+    wait(open and 'menu' or 'closed',function() return (G.OVERLAY_MENU~=nil)==open and G.SETTINGS.paused==open and not G.CONTROLLER.locks.frame end)
+end
+local ways={menu={function() menu(true) end,function() menu(false) end}}
+if windows then
+    ways.minimized={function() kit.send{choice='minimized',action='minimized',step=true}; wait('minimized',love.window.isMinimized) end,
+        function() kit.send{choice='restored',action='restored',step=true}; wait('restored',function() return not love.window.isMinimized() end) end}
+else
+    ways.blur={function() kit.send{choice='leave',action='leave',step=true}; wait('blurred',function() return not love.window.hasFocus() end) end,
+        function() kit.send{choice='return',action='return',step=true}; wait('focused',love.window.hasFocus) end}
+end
+
 -- The table is out of reach for a while. Back at it, the table is read again and it goes on by itself, unless the
 -- player has paused.
 function cases.Away()
@@ -281,22 +370,10 @@ function cases.Away()
         local n=made(); wait('goes on '..label,function() return made()>n end,60)
     end
     local function between() wait('between',function() return not step.busy() and guide.plan() and guide.plan().ready and auto.running() end,60) end
-    local function menu(open)
-        input('key','Escape')
-        wait(open and 'menu' or 'closed',function() return (G.OVERLAY_MENU~=nil)==open and G.SETTINGS.paused==open and not G.CONTROLLER.locks.frame end)
-    end
-    local ways={menu={function() menu(true) end,function() menu(false) end}}
-    if windows then
-        ways.minimized={function() kit.send{choice='minimized',action='minimized',step=true}; wait('minimized',love.window.isMinimized) end,
-            function() kit.send{choice='restored',action='restored',step=true}; wait('restored',function() return not love.window.isMinimized() end) end}
-    else
-        ways.blur={function() kit.send{choice='leave',action='leave',step=true}; wait('blurred',function() return not love.window.hasFocus() end) end,
-            function() kit.send{choice='return',action='return',step=true}; wait('focused',love.window.hasFocus) end}
-    end
     on(); going('first')
     for label,way in pairs(ways) do
         -- Between two actions.
-        between();         way[1]()
+        between(); way[1]()
         local pages,n=count.page,made()
         quiet(3,label..' between')
         if label=='blur' then told('窗口失焦，自动已暂停','切回窗口后继续'); shot('blurred') end
@@ -315,6 +392,16 @@ function cases.Away()
         local asks=count.ask
         policy=one; way[2](); wait('asked again',function() return count.ask>asks end); stale(job); going(label)
         note('went on',label,'middle')
+        -- The package says meanwhile that it has nothing. Coming back does not ask again.
+        policy=nil; wait('asked',function() return not step.busy() and current() end,60)
+        local asks,registered,n=count.ask,count.page,made()
+        way[1](); assert(auto.running())
+        kit.say('error',{game=question.game,point=question.point,id=question.id,code='terminal'})
+        wait('held',function() return auto.on() and not auto.running() end,10)
+        policy=one; quiet(1,label..' with an error'); way[2](); quiet(3,'back from '..label..' with an error')
+        assert(count.ask==asks and count.page==registered and made()==n and auto.on() and not auto.running(),'asked again')
+        told('推理包没有找到可选动作','手动走这一步，再按 F7')
+        input('key','F7'); going('after the error'); note('held',label,'error')
     end
     -- Paused by the player it stays so, whatever is opened and closed.
     between(); input('key','F7'); assert(auto.on() and not auto.running()); told('已暂停','按 F7 继续'); quiet(2,'paused')
@@ -361,7 +448,9 @@ function cases.Wait()
         local longest,drawn=kit.pace()
         assert(auto.running() and drawn>30 and longest<.5)
         shot('waiting-'..label)
-        input('key','F10'); assert(stopped and not stopped.on and not auto.on()); stopped=nil
+        input('key','F10'); assert(stopped and not stopped.on and not auto.on())
+        assert(keyed.key=='f10' and not keyed.on and keyed.frame==stopped.frame,'F10 was late')
+        note('F10 in frame',keyed.frame,'off in frame',stopped.frame); stopped=nil
         note('waited',label,'longest',longest,'frames',drawn)
         local p=record.page
         if mute then mute=false; kit.say('page',{game=newest().game,n=p.n,counts={kept=true}}); wait('asked',function() return question.page==p.n end) end
@@ -423,9 +512,16 @@ function cases.Unclear()
     on(); wait('given',function() return record.sent>sent end,60)
     policy=one
     G.GAME.dollars=G.GAME.dollars+1
-    local t=now()
+    -- The time away does not count, and what was waited before is not lost.
+    local t,gone=now(),0
+    quiet(30,'waiting')
+    for label,way in pairs(ways) do
+        local left=now(); way[1](); quiet(8,label..' while it waits'); way[2](); gone=gone+now()-left
+        assert(auto.running()); quiet(5,'back from '..label)
+    end
     wait('held',function() return auto.on() and not auto.running() end,120)
-    note('gave up after',now()-t); assert(now()-t>88 and now()-t<100)
+    local there=now()-t-gone
+    note('gave up after',there,'away for',gone); assert(there>88 and there<92)
     told('结果待确认','核对牌桌，请勿重复提交'); screens('unclear'); resize(640,360); shot('unclear-small'); resize(960,540)
     assert(record.sent==sent+1 and made()==base+1 and step.pending and not auto.resumable())
     input('key','F7'); quiet(3,'unclear'); assert(not auto.running())
@@ -500,6 +596,15 @@ function cases.Gaps()
             assert(not speed.override)
         end
     end
+    -- A pause does not take the gap away.
+    setting(2,4); policy=one; input('key','F4'); kit.advised()
+    on(); local n=made(); wait('one',function() return made()>n end,60)
+    wait('next',function() return not step.busy() and guide.plan() and guide.plan().ready end,60)
+    input('key','F7'); wait('paused',function() return not auto.running() end); quiet(.3,'paused in the gap')
+    starts={}; input('key','F7'); wait('goes on',auto.running); local resumed=now()
+    wait('two',function() return #starts>0 end,20)
+    note('gap after a pause',starts[1].at-resumed); assert(starts[1].at-resumed>1.8 and starts[1].at-resumed<2.4)
+    input('key','F10'); calm()
     -- None inside of an action: picking and moving follow the game alone.
     setting(5,4); policy=compound; input('key','F4'); kit.advised()
     local base,sent=made(),record.sent
@@ -570,10 +675,10 @@ function cases.Win()
         r.blind_choices.Boss='bl_final_vessel'
         level_up_hand(nil,'High Card',true,999)
     end)
-    counting(); setting(0.2,4)
+    counting(); setting(0,4); gate.prove=true
     wait('advice',kit.answered); on()
-    finished('won',400)
-    assert(ended==1); note('commands',#done,table.concat(done,', '))
+    finished('won',400); rest()
+    assert(ended==1 and #done==made()); note('commands',#done,table.concat(done,', '))
     local seen={}
     for _,c in ipairs(done) do seen[c:match('^%S+')]=true end
     for _,c in ipairs({'select','play','cash_out','end_shop'}) do assert(seen[c],'never '..c) end
@@ -597,7 +702,7 @@ function cases.Loss()
         on(); play(); between(); toggle(G.hand.cards[2]); assert(not auto.on()); told('你已接管，自动停止'); quiet(3,'taken over'); stale(gate.job)
         on()
     end
-    finished('lost',300)
+    finished('lost',300); rest()
     assert(ended==(windows and 3 or 1)); note('commands',#done,table.concat(done,', '))
     kit.press(kit.anywhere('go_to_menu'),function() return G.STAGE==G.STAGES.MAIN_MENU or G.screenwipe end)
     kit.menu(); kit.run(8); wait('advice',kit.answered,60); quiet(3,'the next run'); assert(not auto.on() and not auto.lines())
@@ -664,23 +769,24 @@ end
 function cases.Play()
     kit.run(8); wait('connected',kit.connected,95); counting()
     wait('advice',kit.answered); on()
-    local tally,stops,n={},{},0
+    local stops={}
     local function over() return G.GAME.win_notified or G.STATE==G.STATES.GAME_OVER end
     while not over() and now()-kit.began<kit.limit-60 do
-        for i=n+1,#done do local c=done[i]:match('^%S+'); tally[c]=(tally[c] or 0)+1 end
-        n=#done
         if not auto.running() then
             stops[#stops+1]=tostring(auto.lines())..' '..tostring(guide.status)..' '..tostring(guide.reason)
             note('stopped',stops[#stops]); shot('stop'..#stops); break
         end
         coroutine.yield()
     end
+    if over() then wait('last page',speed.result,60); rest(); assert(#done==made()) end
+    local tally={}
+    for _,c in ipairs(done) do c=c:match('^%S+'); tally[c]=(tally[c] or 0)+1 end
     local lines={'commands '..#done..', auto '..record.made.auto..', player '..record.made.player..', step '..record.made.step,
         'ante '..G.GAME.round_resets.ante..' round '..G.GAME.round,over() and 'over' or 'stopped by '..(stops[1] or 'the clock')}
     for c,k in pairs(tally) do lines[#lines+1]=c..' '..k end
     kit.save('coverage',table.concat(lines,'\n')..'\n')
     assert(#stops==0,'it stopped: '..tostring(stops[1]))
-    if over() then wait('last page',speed.result,60); frames(5); shot('ended'); assert(not auto.on() and ended==1); quiet(5,'over') end
+    if over() then frames(5); shot('ended'); assert(not auto.on() and ended==1); quiet(5,'over') end
 end
 
 local update=love.update
