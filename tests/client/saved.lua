@@ -34,7 +34,7 @@ local function goOn(text)
     local p=record.page
     G.FUNCS.start_run(nil,{savetext=STR_UNPACK(text)})
     wait('running',function() return G.STAGE==G.STAGES.RUN and G.GAME and not G.screenwipe end,60)
-    assert(JimboPilot.speed.request(4))
+    assert(not guide.enabled or JimboPilot.speed.request(4))
     return p
 end
 local function toMenu() G.FUNCS.go_to_menu(); kit.menu() end
@@ -80,10 +80,11 @@ local function keep(k,p,how)
     if how=='played' then trail[k]={text=p.text,counts=p.counts} end
     note('step',k,how,p.n,p.command,p.reason)
 end
--- Where a run that was broken off after step k goes on. The game can have saved it some steps earlier.
+-- Where a run that was broken off after step k goes on. The game can have saved it some steps earlier. If only the
+-- package was replaced, the table is the very same.
 local function found(k,p,how)
-    for j=k,1,-1 do
-        if plain(trail[j].text)==plain(p.text) then
+    for j=k,how=='kill' and k or 1,-1 do
+        if trail[j].text==p.text or how~='kill' and plain(trail[j].text)==plain(p.text) then
             assert(trail[j].counts==p.counts,'other counts at step '..j)
             assert(j==1 or not p.reason,'started empty at step '..j..': '..tostring(p.reason))
             keep(j,p,how); note('goes on',k,j); kit.advised()
@@ -248,6 +249,58 @@ function cases.Broken()
     check('this page',function(_,k) k.page,k.counts,k.command,k.turned=now.text,now.counts,nil,nil end,{})
     check('odd name',function(s) s.GAME.jimbopilot='JimboPilot' end,{command='play 1',renamed=true})
     shot('broken')
+end
+
+-- Consumables change places, which is no command: the counts go on as they are. So they do after a saved run has gone
+-- on with a command or without one, and after the package was replaced.
+function cases.Loaded()
+    begin(); play(2); play(3)
+    local function swap(label)
+        local counts=record.page.counts
+        assert(#JSON.decode(counts).played>0)
+        for turn=1,2 do
+            local p=record.page
+            kit.drag(G.consumeables.cards[1],2); p=told(p)
+            local m=sent[#sent]
+            note('swapped',label,turn,p.reason,p.command,p.counts==counts,m.counts==counts)
+            assert(not p.reason and not p.command and not m.command and m.counts==counts and p.counts==counts,'counted anew '..label)
+            kit.advised()
+        end
+    end
+    swap('before')
+    toMenu(); found(3,told(goOn(get_compressed(path()))),'menu')
+    assert(record.page.command and record.page.previous==record.page.command)
+    swap('after a command')
+    local p=record.page
+    kit.kill(); wait('ended',function() return service.state~='ready' end,20); told(p); kit.advised()
+    swap('after a restart')
+    p=record.page
+    toMenu()
+    local saved=STR_UNPACK(get_compressed(path()))
+    saved.JimboPilot={page=p.text,counts=p.counts}
+    compress_and_save(path(),saved)
+    p=told(goOn(get_compressed(path()))); kit.advised()
+    assert(not p.reason and not p.command)
+    swap('after the same page')
+end
+
+-- The game saves in the middle of the click that opens a pack. While the assistant is off that is no page to go on from.
+function cases.OffPack()
+    begin()
+    for k=2,10 do play(k) end
+    local name=G.GAME.jimbopilot
+    guide.toggle(); assert(not guide.enabled)
+    hands.spend(G.shop_booster.cards[1])
+    wait('pack',function() return G.pack_cards and G.pack_cards.cards and #G.pack_cards.cards>0 end,60); frames(30)
+    local t=G.culled_table
+    note('saved while off',t.ACTION~=nil,t.JimboPilot~=nil,t.GAME.jimbopilot)
+    assert(t.ACTION and not t.JimboPilot and t.GAME.jimbopilot==name,'counts were saved with what was done while off')
+    toMenu(); goOn(get_compressed(path()))
+    guide.toggle(); assert(guide.enabled)
+    local p=told()
+    note('goes on',p.reason,p.command,sent[#sent].counts)
+    assert(p.reason=='start' and not p.command and sent[#sent].counts=='null' and G.GAME.jimbopilot==name)
+    kit.advised()
 end
 
 -- Counts that are well formed but cannot be. The package takes them and ends over them, here when the next hand is

@@ -187,11 +187,15 @@ python3 tests/counts.py --same "$RUNS/$PLAYER_RUN" "$RUNS/$STEP_RUN"
 ## 读档和推理包重启
 
 ```sh
-run --build "$PACKAGE" --limit 900 R-Whole-24 R-Menu-24 R-Kill-24 R-Cut-24 R-Broken-24 R-Poison-24 R-Follow-24
-run --build "$PACKAGE" --limit 900 R-Quit-24
-# 运行目录里有 evidence/again 时，用它的数据启动下一个客户端，直到没有为止。
-run --build "$PACKAGE" --limit 900 --resume "$RUNS/$QUIT_RUN" R-Quit-24
-python3 tests/saved.py steps "$RUNS/$WHOLE_RUN" "$RUNS/$MENU_RUN" "$RUNS/$KILL_RUN" "$RUNS/$CUT_RUN" "$RUNS/$QUIT_RUN1" "$RUNS/$QUIT_RUN2"
+run --build "$PACKAGE" --limit 900 R-Whole-24 R-Menu-24 R-Kill-24 R-Cut-24 R-Broken-24 R-Poison-24 R-Follow-24 R-Loaded-24 R-OffPack-24
+# 退出再继续是一条链。每次运行新建一个目录，QUIT_RUNS 按先后记下全部目录。
+QUIT_RUNS=()
+while :; do
+    run --build "$PACKAGE" --limit 900 ${QUIT_RUNS:+--resume "${QUIT_RUNS[-1]}"} R-Quit-24 || break
+    QUIT_RUNS+=("$(ls -dt "$RUNS"/R-Quit-24-* | head -1)")
+    [ -s "${QUIT_RUNS[-1]}/evidence/again" ] || break
+done
+python3 tests/saved.py steps "$RUNS/$WHOLE_RUN" "$RUNS/$MENU_RUN" "$RUNS/$KILL_RUN" "$RUNS/$CUT_RUN" "${QUIT_RUNS[@]}"
 ```
 
 `R` 使用 `tests/client/saved.lua`，玩家的动作与 `H` 共用。同一段对局共 19 张页面，含选盲、打出背面牌、弃牌、结算、商店、刷新、开包和下一回合。`evidence/steps.jsonl` 逐页记录发出的页面和推理包返回的计数。
@@ -202,8 +206,10 @@ python3 tests/saved.py steps "$RUNS/$WHOLE_RUN" "$RUNS/$MENU_RUN" "$RUNS/$KILL_R
 - `Broken`：逐一改坏存档字段，包括去掉全部字段，等同旧版本的存档。每次都要继续给建议。
 - `Poison`：格式正确、数值矛盾的计数会让适配包在下一次出牌时退出。核对它最多交给一个新进程。
 - `Follow`：建议仍然有效时，为移牌登记的页面被拒绝。建议和授权当帧作废，旧任务不能提交，无关的错误不影响建议。
+- `Loaded`：调整消耗牌次序没有命令，计数原样交回。分别在读档前、读档补上命令后、推理包重启后、读回没有待补命令的存档后换位再换回。
+- `OffPack`：关闭助手后从商店开包。游戏在点击时就存档，存档里只有标识，没有计数；读档后从空计数开始。
 
-`saved.py steps` 要求每页的页面和计数都与对照逐字相同。唯一的例外是 `blind.prepped`：游戏读档时不恢复这个标志，不装模组也一样，只在这一项上不同的步骤会单独列出。
+`saved.py steps` 要求每页的页面和计数都与对照逐字相同，并核对每次从哪一步接上：退出或回主菜单后回到存档的那一步，并补上欠着的命令；开着包选过一张牌时回到开包那一步；只重启推理包时是原来的页面。读档的两种用例允许 `blind.prepped` 不同，因为游戏读档时不恢复这个标志，不装模组也一样，这些步骤会单独列出。
 
 ### 存档对照
 
@@ -215,9 +221,10 @@ run --build "$PACKAGE" --resume "$RUNS/$BARE_RUN" R-Bare-24
 run --build "$PACKAGE" --resume "$RUNS/$WITH_RUN" R-Bare-24
 python3 tests/saved.py saves "$RUNS/$BARE_AGAIN" "$RUNS/$REMOVED_RUN"
 run --build "$PACKAGE" --resume "$RUNS/$REMOVED_RUN" R-With-24
+python3 tests/saved.py removed "$RUNS/$WITH_RUN" "$RUNS/$REMOVED_RUN" "$RUNS/$BACK_RUN"
 ```
 
-`Bare` 不安装模组，`With` 安装，两者由 `tests/client/bare.lua` 用同一种子走同样的 14 步。`saves.jsonl` 记录每次存档的时机、调用位置和大小，`save*.txt` 列出存档里的每个值。`saved.py saves` 要求调用次数和时机相同；去掉模组的字段和游戏的对象编号后，其余的值也相同；轨道标签的牌型除外，游戏从次序不固定的表里抽取，两次不装模组的运行也会不同；并检查新增内容里没有种子和隐藏信息。
+`Bare` 不安装模组，`With` 安装，两者由 `tests/client/bare.lua` 用同一种子走同样的 14 步。`saves.jsonl` 记录每次存档的时机、调用位置和大小，`save*.txt` 列出存档里的每个值。`saved.py saves` 要求调用次数和时机相同；去掉模组的字段和游戏的对象编号后，其余的值也相同；轨道标签的牌型除外，游戏从次序不固定的表里抽取，两次不装模组的运行也会不同；并检查新增内容里没有种子和隐藏信息。`saved.py removed` 核对卸载后的第一次存档起不再带计数、标识不变，装回后从空计数登记第一页。
 
 ## 公开页面实机检查
 

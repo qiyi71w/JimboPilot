@@ -30,7 +30,7 @@ PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=
                 dict.fromkeys(('Refuse', 'Break', 'Order', 'HangPage', 'HangAsk', 'Words', 'Move', 'Pass'), ['driven']),
                 H=dict.fromkeys(('Game', 'Each', 'Midas', 'Vampire', 'Dna', 'House', 'Psychic', 'Heart', 'Off', 'Sort')) |
                 dict.fromkeys(('Player', 'Step', 'Hurry', 'Turns'), ['driven']),
-                R=dict.fromkeys(('Whole', 'Menu', 'Quit', 'Kill', 'Cut', 'Broken', 'Poison', 'With')) | dict(Follow=['driven']))
+                R=dict.fromkeys(('Whole', 'Menu', 'Quit', 'Kill', 'Cut', 'Broken', 'Poison', 'Loaded', 'OffPack', 'With')) | dict(Follow=['driven']))
 
 
 def play(window, steps, env):
