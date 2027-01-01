@@ -67,6 +67,7 @@ local function input(action,target,to,low)
     note('input',clicks,action,type(target)=='table' and (target.ID or target.config.button) or target,event.x,event.y)
     send(clicks,event)
 end
+local badge=assert(loadfile(os.getenv('HOME')..'/probe/badge.lua'))(note)
 local function resize(w,h) love.window.updateMode(w,h,{fullscreen=false,vsync=0}); love.resize(w,h); frames(8) end
 
 -- The wire, as the client uses it.
@@ -556,17 +557,18 @@ function cases.Stakes()
         note('stake',stake,plan and plan.label or guide.manual and guide.manual.label,guide.elapsed)
         assert((plan or guide.manual) and newest().op=='ask' and sent[#sent-1].visible.stake==stake)
         local name='stake'..stake
-        shot(name)
-        input('key','F1'); shot(name..'-full'); input('key','F1')
-        input('key','F2'); shot(name..'-hidden')
-        resize(1024,768); shot(name..'-narrow-hidden'); input('key','F2'); shot(name..'-narrow')
-        resize(640,360); shot(name..'-small'); resize(960,540)
+        local function look(suffix,view) badge.look(name..suffix,view,stake<8 and 1 or 0); shot(name..suffix) end
+        look('','compact')
+        input('key','F1'); look('-full','full'); input('key','F1')
+        input('key','F2'); look('-hidden','hidden')
+        resize(1024,768); look('-narrow-hidden','hidden'); input('key','F2'); look('-narrow','compact')
+        resize(640,360); look('-small','compact'); resize(960,540)
         n=count.page
         if plan then byKey() else byWords() end
         onward(n); advised(); assert(not guide.reason)
         G.FUNCS.go_to_menu(); menu()
     end
-    assert(byStep>0)
+    assert(byStep>0); badge.check()
 end
 
 -- Tables that are never asked about. The player plays on alone.

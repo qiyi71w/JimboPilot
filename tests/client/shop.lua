@@ -28,6 +28,7 @@ local function shot(label)
     note('capture',label,guide.status)
     love.graphics.captureScreenshot(label..'.png'); frames(2)
 end
+local badge=assert(loadfile(os.getenv('HOME')..'/probe/badge.lua'))(note)
 local center,windowInput=assert(loadfile(os.getenv('HOME')..'/probe/window_input.lua'))(save,wait,frames)
 local function input(node,y,cancel)
     local key=type(node)=='string'
@@ -277,7 +278,9 @@ local function transaction(action,scenario)
                 assert(guide.plan()==plan and plan.card==card and step.status=='单步执行' and g.dollars==cash)
                 input(480*s,330*s); shot('reset-price'); input('F1')
             end
-            shot('confirm-price'); input('F2'); shot('hidden-confirm'); input('F2')
+            local marks=suite=='Gold' and 0 or 1
+            badge.look('confirm',suite=='Gold' and 'moved' or 'compact',marks,'F10 停止','易腐')
+            shot('confirm-price'); input('F2'); badge.look('hidden confirm','hidden',marks,'F10 停止','易腐'); shot('hidden-confirm'); input('F2')
             gate.hold=nil
         elseif scenario=='Mouse' then
             wait('held before selection',function() return gate.blocked end)
@@ -575,10 +578,25 @@ local function terms()
     local face,owned=req.view.shop_jokers[1].ability,req.view.jokers[1].ability
     assert(face.perishable and face.perish_tally==5 and owned.perishable and owned.perish_tally==3)
     assert(face.rental==gold and owned.rental==gold and req.view.rental_rate==3)
-    assert(reply(req,order)); instrument(guide.plan().executor); gate.instrumented=true; shot('terms')
-    input('F2'); shot('hidden-price'); input('F2')
+    assert(reply(req,order)); instrument(guide.plan().executor); gate.instrumented=true
+    -- In the usual window, a narrow one and a small one.
+    local marks=gold and 0 or 1
+    local function everywhere(name,...)
+        for _,size in ipairs({{'',960,540},{'-narrow',1024,768},{'-small',640,360},{false,960,540}}) do
+            love.window.updateMode(size[2],size[3],{fullscreen=false,vsync=0}); love.resize(size[2],size[3]); frames(8)
+            if size[1] then
+                for _,view in ipairs({{'compact','',false},{'full','-full','F1'},{'hidden','-hidden','F2'}}) do
+                    if view[3] then input(view[3]) end
+                    badge.look(name..view[2]..size[1],view[1],marks,...); shot(name..view[2]..size[1])
+                    if view[3] then input(view[3]) end
+                end
+            end
+        end
+    end
+    everywhere('terms','易腐 5 轮')
     gate.hold='first'; input('F9'); wait('armed',function() return gate.blocked end)
-    shot('running-price'); input('F1'); shot('expanded-price')
+    everywhere('running','易腐 5 轮','F10 停止'); assert(step.status=='单步执行')
+    input('F1')
     if gold then
         local u=love.graphics.getWidth()/1280
         input(1191*u,514*u); input(1115*u,381*u); input(1115*u,445*u)
@@ -611,7 +629,7 @@ local function terms()
         windowInput(clicks,{choice='drag',step=true,action='drag',x=759*s,y=180*s,toX=323*s,toY=53*s,hold=.12})
         frames(6); shot('moved')
     end
-    refresh(); transaction('buy','First')
+    refresh(); transaction('buy','First'); badge.check()
 end
 
 local function run()

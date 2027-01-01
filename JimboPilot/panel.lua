@@ -186,8 +186,7 @@ local function summary(plan,label)
         elseif plan and plan.shop then message=plan.terms end
     end
     if message then text(message,12,118,188,16,gold)
-    elseif guide.hint then text(guide.hint,12,118,188,16,grey)
-    elseif service.experimental then text('实验性',12,118,188,16,grey) end
+    elseif guide.hint then text(guide.hint,12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
     elseif shown(view,3) and (plan or label or guide.manual) and guide.elapsed then
@@ -353,7 +352,7 @@ function panel.draw(plan,held)
             text(message,-82,top+16,184,16,gold)
         end
         if guide.enabled and guide.visible then
-            if service.experimental and not message and not guide.hint then
+            if service.experimental then
                 area('body',-62,0,56,28)
                 box(-62,0,56,27,well)
                 text('实验性',-60,13,52,16,grey)
@@ -370,7 +369,8 @@ function panel.draw(plan,held)
     area('drag',4,4,138,36)
     g.setColor(layout.locked and grey or gold)
     for i=0,2 do g.rectangle('fill',13+3*i,15+4*i,21-i*6,3) end
-    text('JimboPilot',40,21,98,21,paper,true)
+    text('JimboPilot',40,service.experimental and 16 or 21,98,21,paper,true)
+    if service.experimental then text('实验性',40,34,98,16,grey,true) end
     button('expand',full and '收起' or '展开',146,9,56,blue)
     summary(plan,label)
     if full then
