@@ -189,18 +189,19 @@ function cases.messages()
         if line then inbox[#inbox+1] = line end
         return line, ending
     end
-    local answers = assert(io.open('answers.jsonl', 'wb'))
+    local answers, cut = assert(io.open('answers.jsonl', 'wb')), {}
     for row in io.lines('messages.tsv') do
         local op, text = row:match('^([^\t]*)\t(.*)$')
         if op == 'expect' then
-            local line, event
+            local line, m
             repeat
                 wait(function() return inbox[1] end, 90)
                 line = table.remove(inbox, 1)
-                event = JSON.decode(line).event
+                m = JSON.decode(line)
             -- How far a question came before it was cut short differs from time to time.
-            until event == text or event ~= 'thinking' and event ~= 'update'
+            until m.event == text or not cut[m.id] or m.event ~= 'thinking' and m.event ~= 'update'
             answers:write(line, '\n')
+        elseif op == 'cut' then cut[tonumber(text)] = true
         elseif op ~= 'hello' then assert(service.send(text)) end
     end
     answers:close()

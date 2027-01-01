@@ -7,6 +7,7 @@ import json
 import subprocess as sp
 
 PACKS = {'TAROT_PACK', 'PLANET_PACK', 'SPECTRAL_PACK', 'STANDARD_PACK', 'BUFFOON_PACK'}
+CUT = {'deadline', 'cancelled', 'superseded'}
 
 
 def lines(path):
@@ -109,9 +110,13 @@ def check(unbridged, recorded, got):
 
 
 def script(source, out):
-    """A record of messages for offline.lua: what to send, and which event to wait for."""
+    """A record of messages for offline.lua: what to send, and which event to wait for. First the questions that were cut short."""
+    rows = lines(source)
     with open(out, 'w', encoding='utf-8', newline='\n') as f:
-        for row in lines(source):
+        for m in (row['expect'] for row in rows if 'expect' in row):
+            if m['event'] == 'end' and m['reason'] in CUT:
+                print('cut', m['id'], sep='\t', file=f)
+        for row in rows:
             if 'send' in row:
                 print(row['send']['op'], text(row['send']), sep='\t', file=f)
             else:
@@ -123,7 +128,7 @@ def settled(m):
     m = {k: v for k, v in m.items() if k not in ('ms', 'restore_ms')}
     if m['event'] == 'ready':
         m = {k: m[k] for k in ('v', 'event', 'protocol', 'capabilities', 'stakes', 'inputs', 'engine', 'sha256', 'source')}
-    if m['event'] == 'end' and m['reason'] in ('deadline', 'cancelled', 'superseded'):
+    if m['event'] == 'end' and m['reason'] in CUT:
         m = {k: v for k, v in m.items() if k not in ('stage', 'triggered')}
     return m
 
