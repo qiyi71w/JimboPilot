@@ -353,8 +353,8 @@ function parts.Kill5()
     G.FUNCS.go_to_menu(); kit.menu(); start(7); wait('plays',function() return made()>0 end,60); again(6); frames(3)
 end
 function parts.Kill6()
-    -- Another run over the saved one gives that up, which is a loss. If the game had not saved yet, it has no winner.
-    local there=love.filesystem.getInfo('1/save.jkr'); note('saved',there and true)
+    -- Another run over the saved one gives that up, which is a loss. If the game had not saved it yet, it has no winner.
+    local there=love.filesystem.getInfo('1/save.jkr') and (get_compressed('1/save.jkr') or ''):find(series.plan().run,1,true); note('saved',there)
     kit.run(8); asks('closed','已完成 '..(there and 1 or 0)..'/7 局，从这局接着计')
 end
 function cases.Kill() parts['Kill'..before.part]() end
