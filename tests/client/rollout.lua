@@ -493,12 +493,21 @@ function cases.Amid()
         local hit
         local cut,way=how=='quit' or how=='kill',full.ways[how]
         for try=1,12 do
-            if not auto.running() then if auto.on() then input('key','F7') else full.on() end end
-            -- Where there is no card to touch, it plays on to where there is one.
-            wait('thinking',function()
-                return heard.last and heard.last.event=='thinking' and guide.more()=='rollout' and (how~='table' or card()) or JimboPilot.speed.result()
-            end,900)
-            assert(not JimboPilot.speed.result(),'the run was over first')
+            -- Where there is no card to touch, it plays on to where there is one. Later in a run it may not think for minutes,
+            -- so that one is left for a new one.
+            local thinks,from
+            repeat
+                if thinks==false then
+                    note('another run'); G.FUNCS.go_to_menu(); wait('main menu',function() return G.STAGE==G.STAGES.MAIN_MENU end,60)
+                    kit.menu(); kit.run(8); wait('advice',kit.answered,60)
+                end
+                if not auto.running() then if auto.on() then input('key','F7') else full.on() end end
+                from=now()
+                wait('thinking',function()
+                    thinks=heard.last and heard.last.event=='thinking' and guide.more()=='rollout' and (how~='table' or card()) and true or false
+                    return thinks or JimboPilot.speed.result() or now()-from>120
+                end,130)
+            until thinks
             local n,g,spent,id=made(),#grants,kit.spent(),heard.last.id
             if cut then
                 if how=='quit' then send('{"v":1,"op":"quit"}') else kit.kill() end
@@ -515,6 +524,9 @@ function cases.Amid()
                 wait('advice again',kit.answered,90); quiet(2,'after the restart')
             end
             if hit then break end
+            -- It thought too briefly about this table, and would again.
+            if not auto.running() then if auto.on() then input('key','F7') else full.on() end end
+            local done=made(); wait('goes on',function() return made()>done end,90)
         end
         assert(hit,'never came in time: '..how)
         if not auto.running() then if auto.on() then input('key','F7') else full.on() end end
