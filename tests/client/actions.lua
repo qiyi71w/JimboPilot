@@ -601,6 +601,90 @@ function cases.Look()
     since(n,'sell_joker 0'); assert(kit.spent()==spent+1 and #G.shop_jokers.cards==stock and not guide.plan())
 end
 
+-- Jokers of other sizes, each to be picked and then picked.
+function cases.Sizes()
+    local keys={'j_half','j_photograph','j_square','j_wee'}
+    inHand(function() for _,k in ipairs(keys) do add_joker(k,nil,true) end end)
+    for i,k in ipairs(keys) do
+        local a=fresh(); offer(a,{{op='sell_joker',zone='jokers',ref=ref(a,'jokers',i)}})
+        frames(20); shot(k)
+        toggle(G.jokers.cards[i]); wait('button',guide.target); frames(20); shot(k..'-picked'); toggle(G.jokers.cards[i])
+    end
+end
+
+-- The mark of every button, and the three frames of a card. What was clicked last lies tilted below the pointer.
+function cases.Marks()
+    local function views(label)
+        frames(20); shot(label)
+        input('key','F2'); shot(label..'-hidden'); input('key','F2')
+        resize(640,360); shot(label..'-small'); resize(1024,768); shot(label..'-narrow'); resize(960,540); frames(8)
+    end
+    local function chosen()
+        wait('ready plan',function() return guide.plan() and guide.plan().ready end)
+        while guide.plan() and not guide.target() do
+            local plan=guide.plan(); local card=plan.cancel or plan.pick
+            if card then toggle(card) end
+            frames(6)
+        end
+    end
+    local function go(label,steps)
+        local a=fresh(); local plan=offer(a,steps(a))
+        chosen(); views(label)
+        return plan
+    end
+    local function alone(op) return function() return {{op=op}} end end
+    local function hand(op,...)
+        local slots={...}
+        return function(a) local t={}; for i,k in ipairs(slots) do t[i]=ref(a,'hand',k) end; return {{op=op,cards=t}} end
+    end
+    local function clean() for _,c in ipairs({unpack(G.hand.highlighted)}) do toggle(c) end end
+    director('v_directors_cut')
+    kit.driven(function(g) kit.rich(g); three(); add_joker('c_sun',nil,true); add_joker('c_hermit',nil,true) end); question()
+    go('skip',alone('skip')); go('reroll-boss',alone('reroll_boss')); go('select',alone('select'))
+    kit.byKey(); wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
+    local a=fresh(); offer(a,hand('play',1,2,5,8)(a))
+    toggle(G.hand.cards[7]); toggle(G.hand.cards[1]); toggle(G.hand.cards[5]); views('frames')
+    toggle(G.hand.cards[7]); toggle(G.hand.cards[7]); frames(10); views('frames-hover')
+    chosen(); views('play'); clean()
+    go('discard',hand('discard',1,8)); clean()
+    go('use-held',function(q) return {{op='use',zone='consumables',ref=ref(q,'consumables',2)}} end)
+    go('sell-item',first('consumables','sell_consumable')); toggle(G.consumeables.cards[1])
+    go('sell-last',function(q) return {{op='sell_consumable',zone='consumables',ref=ref(q,'consumables',2)}} end); toggle(G.consumeables.cards[2])
+    go('sell-joker',first('jokers','sell_joker')); toggle(G.jokers.cards[1])
+    assert(speed.request(4)); a=fresh(); offer(a,hand('play',1)(a)); kit.byKey()
+    wait('cash',function() return G.STATE==G.STATES.ROUND_EVAL and speed.ready() end)
+    G.GAME.current_round.used_packs={'p_arcana_normal_1','p_buffoon_normal_1'}
+    go('cash',alone('cash_out')); kit.byKey()
+    wait('shop',function() return G.STATE==G.STATES.SHOP and speed.ready() end); frames(20)
+    clear(G.shop_jokers); put('c_hermit'); put('c_wraith')
+    G.consumeables:change_size(1)
+    go('reroll',alone('reroll')); go('leave',alone('end_shop'))
+    go('redeem',first('shop_vouchers','redeem')); go('buy',first('shop_jokers','buy'))
+    go('buy-use',first('shop_jokers','buy_use'))
+    go('buy-use-last',function(q) return {{op='buy_use',zone='shop_jokers',ref=ref(q,'shop_jokers',2),cards={}}} end)
+    a=fresh(); offer(a,first('shop_jokers','buy')(a)); views('wrong-card')
+    for i,label in ipairs({'open','open-last'}) do
+        go(label,function(q) return {{op='open',zone='shop_booster',ref=ref(q,'shop_booster',i)}} end)
+    end
+    go('open',first('shop_booster','open')); kit.byKey()
+    wait('pack',function() return G.pack_cards and G.pack_cards.cards and G.pack_cards.cards[1] and speed.ready() end)
+    go('pass',alone('skip_pack'))
+    for i=1,#G.pack_cards.cards do
+        local card,cards=G.pack_cards.cards[i],nil
+        a=fresh()
+        local n=card.ability.consumeable.mod_num or card.ability.consumeable.max_highlighted
+        if n then cards={}; for k=1,n do cards[k]=ref(a,'hand',k) end end
+        kit.advice(a,{{op='pick',zone='pack_cards',ref=ref(a,'pack_cards',i),cards=cards}})
+        if kit.advised() then chosen(); views('pick-'..i); clean() end
+    end
+    go('use-pack',function(q) return {{op='use',zone='consumables',ref=ref(q,'consumables',1),cards={ref(q,'hand',1)}}} end); clean()
+    go('pass',alone('skip_pack')); kit.byKey()
+    wait('shop again',function() return G.STATE==G.STATES.SHOP and speed.ready() end); frames(20)
+    go('open-jokers',first('shop_booster','open')); kit.byKey()
+    wait('pack',function() return G.pack_cards and G.pack_cards.cards and G.pack_cards.cards[1] and speed.ready() end)
+    go('pick-joker',first('pack_cards','pick'))
+end
+
 -- The mode may end in the speed to play at.
 for _,name in ipairs({'Redeem','Use','Boss','Sell','Item','Moves'}) do
     local case=cases[name]
