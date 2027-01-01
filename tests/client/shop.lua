@@ -594,7 +594,8 @@ local function terms()
         G.GAME.rental_rate=3
     end
     held.facing,held.sprite_facing='back','back'
-    req=refresh(); assert(same(req.view.jokers[1],{unknown=true}) and not reply(req,sale))
+    req=refresh(); assert(same(req.view.jokers[1],{unknown=true}) and reply(req,sale))
+    local plan=guide.plan(); assert(plan.label=='售出背面小丑牌' and not plan.price and not plan.terms)
     held.ability.perish_tally,held.ability.rental=1,not gold
     assert(same(req.view.jokers,refresh().view.jokers) and gate.calls==0 and gate.sends==0)
     note('hidden terms equal'); click(offer)
