@@ -98,7 +98,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         shutil.copyfile(args.json, folder / 'json.lua')
-        for part in ('rules', 'many', 'full', 'cuts'):
+        for part in ('rules', 'many', 'full', 'queue', 'journal', 'overflow', 'legacy', 'scores', 'untouched', 'deleted', 'page', 'notice', 'cuts'):
             message = lua.run(root, part, folder, '', script=HERE / 'results.lua')
             failed += message is not None
             if message:

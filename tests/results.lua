@@ -17,8 +17,8 @@ local function encode(value)
 end
 
 -- `left`: how many more bytes reach the disk before the client is gone. `full`: nothing can be written, or not to the
--- one file named.
-local files, left, full, clock = {}, nil, false, 0
+-- one file named. `short`: the next write stops after so many bytes, and tells so.
+local files, left, full, clock, short = {}, nil, false, 0, nil
 local disk = {}
 function disk.read(path) return files[path] end
 function disk.getInfo(path) return files[path] and {type='file'} end
@@ -29,6 +29,11 @@ function disk.remove(path)
     return true
 end
 function disk.append(path, text)
+    if short then
+        files[path] = (files[path] or '')..text:sub(1,short)
+        short = nil
+        return nil, 'no space'
+    end
     if full == true or full == path then return nil, 'no space' end
     if left and left < #text then
         files[path] = (files[path] or '')..text:sub(1,left)
@@ -45,9 +50,16 @@ function disk.getDirectoryItems(folder)
     table.sort(names)
     return names
 end
-love = {timer={getTime=function() return clock end},filesystem=disk}
--- The saved game of a profile, as text. `false` stands for a file that cannot be read.
-local saves = {}
+-- Enough to tell one text from another.
+local function hash(_, text)
+    local n = 7
+    for i=1,#text do n = (n*31+text:byte(i))%2^31 end
+    return ('%08x'):format(n)
+end
+love = {timer={getTime=function() return clock end},filesystem=disk,data={hash=hash,encode=function(_,_,text) return text end}}
+-- The saved game of a profile, as text. `false` stands for a file that cannot be read. `played` has the hands that
+-- were played in it.
+local saves, played = {}, {}
 local info = disk.getInfo
 function disk.getInfo(path)
     local profile = path:match('^(%d)/save%.jkr$')
@@ -58,30 +70,43 @@ function get_compressed(path) return saves[tonumber(path:match('^%d'))] or nil e
 
 local tally = assert(loadfile(root..'/tally.lua'))()
 local results, command, guidance, advice, service
-local STAGES, STATES = {RUN=1,MENU=2}, {PLAY=1,GAME_OVER=2}
+local STAGES, STATES = {RUN=1,MENU=2}, {PLAY=1,GAME_OVER=2,BLIND_SELECT=3}
 local function launch(profile)
     love.quit, clock = nil, clock+1000
     Game = {start_run=function(_,args)
         local name = args.name
         G.STAGE, G.STATE = STAGES.RUN, STATES.PLAY
-        G.GAME = {jimbopilot=name,stake=8,round=1,win_ante=8,round_resets={ante=1},round_scores={hand={amt=0}},challenge=args.challenge,
+        G.GAME = {jimbopilot=name,stake=8,round=args.hands==0 and 0 or 1,skips=0,hands_played=args.hands or 0,dollars=4,starting_params={dollars=4},consumeable_usage={},win_ante=8,round_resets={ante=1},round_scores={hand={amt=0}},challenge=args.challenge,
             win_notified=args.won,selected_back={effect={center={key='b_red'}}},pseudorandom={seed='SEED'},blind={config={blind={key='bl_hook'}}}}
+        if args.change then args.change(G.GAME,args.savetext) end
     end}
-    G = {SETTINGS={profile=profile or 1},STAGES=STAGES,STATES=STATES,STAGE=STAGES.MENU,STATE=0,GAME={}}
+    G = {PROFILES={{},{},{}},FUNCS={delete_profile=function(sure)
+        if not sure then return end
+        saves[G.focused_profile], G.PROFILES[G.focused_profile] = nil, {}
+    end},SETTINGS={profile=profile or 1},STAGES=STAGES,STATES=STATES,STAGE=STAGES.MENU,STATE=0,GAME={}}
     guidance, advice, service = {enabled=true}, {strategy='fast'}, {identity={package='p',engine='e',sha256='s'}}
     results = assert(loadfile(root..'/results.lua'))({onAccept=function(f) command = f end},guidance,advice,service,{supported=true},encode)
     results.update()
 end
 local function frames(n) for _=1,n or 1 do clock = clock+1/60; results.update() end end
-local function save(id) saves[G and G.SETTINGS.profile or 1] = 'return {["GAME"]={["jimbopilot"]="'..id..'",},}' end
+local function save(id)
+    local profile = G and G.SETTINGS.profile or 1
+    played[profile] = G and G.GAME.hands_played
+    saves[profile] = 'return {["GAME"]={["jimbopilot"]="'..id..'",},}'
+end
 local function start(id, args)
     args = args or {}
     args.name = id
     Game:start_run(args)
     frames(2)
 end
-local function go(id) start(id,{savetext={}}) end
-local function act(by, text) command({by=by or 'player',command=text or 'play 1'}); frames() end
+local function go(id) start(id,{savetext={STATE=STATES.BLIND_SELECT},hands=played[G.SETTINGS.profile] or 1}) end
+local function act(by, text)
+    G.GAME.hands_played = G.GAME.hands_played+1
+    command({by=by or 'player',command=text or 'play 1'})
+    frames()
+end
+local function delete(profile) G.focused_profile = profile; G.FUNCS.delete_profile(true); frames() end
 local function lose() G.STATE = STATES.GAME_OVER; frames(); saves[G.SETTINGS.profile] = nil end
 local function win() G.GAME.win_notified = true; frames() end
 local function menu() G.STAGE = STAGES.MENU; G.GAME = {}; frames() end
@@ -97,7 +122,7 @@ local function expect(label, wanted)
     assert(got == wanted,label..': '..got..', not '..wanted)
     return one, lost
 end
-local function fresh() files, saves, left, full = {}, {}, nil, false; launch() end
+local function fresh() files, saves, played, left, full, short = {}, {}, {}, nil, false, nil; launch() end
 
 local parts = {}
 
@@ -205,6 +230,230 @@ function parts.full()
     full = false; launch(); expect('list free','1 1 0 0'); assert(files['JimboPilot/records/1.jsonl'] and not results.failed)
     launch(); expect('once','1 1 0 0')
     print('full ok')
+end
+
+-- What one profile cannot write holds up no other, and nothing of it is lost.
+function parts.queue()
+    fresh(); start(id(1)); act('step'); full = 'JimboPilot/records/1.jsonl'; win()
+    menu(); G.SETTINGS.profile = 2; frames(); start(id(2)); clock = clock+6; act('step'); lose(); love.quit()
+    full = false; launch(2); expect('the other profile keeps its loss','1 0 1 0')
+    launch(1); expect('and the first its win','1 1 0 0')
+
+    fresh(); start(id(1)); act('step'); save(id(1)); full = true; act('player'); assert(results.failed)
+    menu(); G.SETTINGS.profile = 2; frames(); start(id(2)); act('step'); save(id(2)); expect('not written either','1 0 0 0')
+    full = false; clock = clock+6; frames(); assert(not results.failed)
+    local was = files['JimboPilot/records/1-'..id(1)..'.jsonl']
+    clock = clock+20; frames(5); assert(files['JimboPilot/records/1-'..id(1)..'.jsonl'] == was,'written again')
+    launch(1); assert(tally.kind(expect('what was done before the change','1 0 0 0')) == 'mixed')
+    launch(2); assert(tally.kind(expect('and after it','1 0 0 0')) == 'auto')
+
+    -- The list is held while several runs end. All of them are known in the next launch.
+    fresh(); full = 'JimboPilot/records/1.jsonl'
+    start(id(1)); act('step'); win(); start(id(2)); act('step'); win(); start(id(3)); act('step'); lose()
+    launch(); expect('three in a row','3 2 1 0'); full = false; launch(); launch(); expect('once each','3 2 1 0')
+    full = 'JimboPilot/records/1.jsonl'; start(id(4)); act('step'); win(); start(id(5)); act('step'); save(id(5)); act('player')
+    clock = clock+6; frames()
+    launch(); assert(tally.kind(expect('and the one being played','5 3 1 0')) == 'mixed')
+
+    -- A write that stops halfway is made good before anything else follows.
+    fresh(); start(id(1)); act('step'); short = 200; act('player'); assert(results.failed); act('step')
+    clock = clock+6; frames(); save(id(1)); launch(); local one, lost = expect('half a state','1 0 0 0')
+    assert(lost == 0 and one.made.step == 2 and one.made.player == 1)
+    print('queue ok')
+end
+
+-- Lines that went bad in the file of a run that is being played.
+function parts.journal()
+    local path, list = 'JimboPilot/records/1-'..id(1)..'.jsonl', 'JimboPilot/records/1.jsonl'
+    fresh(); start(id(1)); act('step'); save(id(1)); act('player')
+    files[path] = files[path]:sub(1,-2)..'#'
+    local bad = files[path]
+    launch(); local _, lost = expect('told','1 0 0 0'); assert(lost == 1)
+    go(id(1)); act('step'); lose(); expect('settled','1 0 1 0'); assert(files[path]:sub(1,#bad) == bad,'the file with the bad line is gone')
+    local was, listed = files[path], files[list]
+    for _=1,2 do launch(); _, lost = expect('once','1 0 1 0'); assert(lost == 1 and files[path] == was and files[list] == listed) end
+    -- The same with the bad line in the middle, and with no line left.
+    fresh(); start(id(1)); act('step'); act('step'); save(id(1)); files[path] = files[path]:gsub('{','#',1); bad = files[path]
+    launch(); _, lost = expect('in the middle','1 0 0 0'); assert(lost == 1)
+    saves[1] = nil; launch(); _, lost = expect('and without its saved game','1 0 0 1'); assert(lost == 1 and files[path]:sub(1,#bad) == bad)
+    fresh(); start(id(1)); act('step'); save(id(1)); files[path] = files[path]:gsub('{','#'); bad = files[path]
+    launch(); _, lost = expect('nothing left','0 0 0 0'); assert(lost > 0); go(id(1)); act('step'); lose(); expect('goes on','1 0 1 0')
+    assert(files[path]:sub(1,#bad) == bad); launch(); expect('still once','1 0 1 0')
+    print('journal ok')
+end
+
+-- Numbers that JSON reads as infinite. They must not get as far as the next write.
+function parts.overflow()
+    local path, list = 'JimboPilot/records/1-'..id(1)..'.jsonl', 'JimboPilot/records/1.jsonl'
+    for _,name in ipairs({'seconds','best','step','more'}) do
+        fresh(); start(id(1)); clock = clock+1.5; act('step'); save(id(1))
+        local text, n = files[path], 1
+        if name == 'more' then text = text..'\n'..text:match('[^\n]+$'):gsub('}$',',"more":[1e999]}') else text, n = text:gsub('"'..name..'":[%d.]+','"'..name..'":1e999') end
+        assert(n > 0); files[path] = text
+        launch(); local _, _, lost = state(); assert(lost > 0,name..' was accepted')
+        go(id(1)); act('step'); lose(); expect('goes on after '..name,'1 0 1 0')
+        text = files[list]; files[list] = text..'\n'..text:sub(2):gsub(id(1),id(2)):gsub('"ended":%d+','"ended":1e999')
+        launch(); _, lost = expect('in the list','1 0 1 0'); assert(lost > 0)
+    end
+    print('overflow ok')
+end
+
+-- A run from before the mod has no name in its file until the game saves it again.
+function parts.legacy()
+    local old = 'return {["GAME"]={["round"]=3,},["STATE"]=5,}'
+    fresh(); saves[1] = old; go(id(1)); menu(); love.quit()
+    launch(); expect('nothing done','1 0 0 0'); go(id(2)); local one = expect('continued','1 0 0 0')
+    assert(G.GAME.jimbopilot == one.id and one.joined); menu(); go(id(3)); expect('in one sitting','1 0 0 0')
+    launch(); launch(); go(id(4)); act('step'); save(G.GAME.jimbopilot); launch(); expect('with its name','1 0 0 0')
+    go(one.id); lose(); expect('lost','1 0 1 0'); launch(); expect('once','1 0 1 0')
+    -- Once more from a copy of that file.
+    saves[1] = old; go(id(5)); act('step'); win(); expect('from a copy','1 0 1 0')
+    -- Another one is another run.
+    fresh(); saves[1] = old; go(id(1)); menu(); saves[1] = old..' '; launch(); expect('another file','1 0 0 1')
+    go(id(2)); expect('and its run','2 0 0 1')
+    print('legacy ok')
+end
+
+-- What the table says changes well after the command.
+function parts.scores()
+    fresh(); start(id(1)); act('step'); save(id(1)); G.GAME.round_scores.hand.amt = 16; frames(5)
+    assert(expect('scored','1 0 0 0').best == 16)
+    local was = files['JimboPilot/records/1-'..id(1)..'.jsonl']
+    clock = clock+20; frames(300); assert(files['JimboPilot/records/1-'..id(1)..'.jsonl'] == was,'written in every frame')
+    launch(); assert(expect('in the file','1 0 0 0').best == 16)
+    print('scores ok')
+end
+
+-- Saved before anything was done: nobody has played yet.
+function parts.untouched()
+    fresh(); guidance.enabled = false; start(id(1)); save(id(1)); menu(); launch(); go(id(1)); act('step'); act('step'); win()
+    local one = expect('nothing done before','1 1 0 0'); assert(tally.kind(one) == 'auto' and not one.joined)
+    for name,change in pairs({skipped=function(g) g.skips = 1 end,sold=function(g) g.dollars = 5 end,used=function(g) g.consumeable_usage.c_fool = {} end,
+        later=function(g) g.round = 1 end,pack=function(_,save) save.ACTION = {} end,hand=function(_,save) save.STATE = STATES.PLAY end}) do
+        fresh(); guidance.enabled = false; start(id(1)); save(id(1)); launch()
+        local saving = {STATE=STATES.BLIND_SELECT}
+        change({consumeable_usage={}},saving)
+        start(id(1),{savetext=saving,hands=0,change=change}); act('step'); win()
+        one = expect(name,'1 1 0 0'); assert(tally.kind(one) == 'mixed',name)
+    end
+    print('untouched ok')
+end
+
+-- A deleted profile takes its results out of sight. They stay in the files.
+function parts.deleted()
+    local list = 'JimboPilot/records/1.jsonl'
+    fresh(); start(id(1)); act('step'); win(); start(id(2)); act(); save(id(2)); menu()
+    G.focused_profile = 1; G.FUNCS.delete_profile(); frames(); expect('first click','2 1 0 0')
+    local was = files[list]
+    local _, _, before = results.entries()
+    delete(1); expect('gone','0 0 0 0'); assert(files[list]:sub(1,#was) == was and select(3,results.entries()) ~= before)
+    assert(files['JimboPilot/records/1-'..id(2)..'.jsonl'],'the run being played is gone')
+    launch(); expect('after a launch','0 0 0 0')
+    start(id(3)); act('step'); lose(); expect('the next profile','1 0 1 0'); launch(); expect('and its launch','1 0 1 0')
+    -- Runs of the profile before get no entry again.
+    for n=1,2 do save(id(n)); launch(); go(id(n)); act(); win(); expect('from a copy','1 0 1 0') end
+    delete(1); launch(); expect('deleted again','0 0 0 0'); assert(files[list]:sub(1,#was) == was)
+
+    -- Another profile than the one in use.
+    fresh(); start(id(1)); act('step'); win(); menu(); G.SETTINGS.profile = 2; frames(); start(id(2)); act('step'); win(); menu()
+    delete(1); expect('the one in use','1 1 0 0'); G.SETTINGS.profile = 1; frames(); expect('the deleted one','0 0 0 0')
+    launch(2); expect('kept','1 1 0 0'); launch(1); expect('still deleted','0 0 0 0')
+
+    -- Not everything was written yet.
+    fresh(); start(id(1)); act('step'); full = true; win(); start(id(2)); act('step'); save(id(2)); menu(); delete(1)
+    expect('before it is written','0 0 0 0'); assert(results.failed); start(id(3)); act('step'); save(id(3)); expect('new run','1 0 0 0')
+    full = false; clock = clock+6; frames(); assert(not results.failed); expect('written','1 0 0 0'); assert(files[list]:find(id(1),1,true))
+    launch(); expect('read again','1 0 0 0'); assert(expect('the new run','1 0 0 0').id == id(3))
+
+    -- Damage of the profile before is none of the next one.
+    fresh(); start(id(1)); act(); win(); files[list] = files[list]..'\n{"ante":1,"be'; launch(); delete(1)
+    local _, lost = expect('no damage','0 0 0 0'); assert(lost == 0); launch(); _, lost = expect('nor later','0 0 0 0'); assert(lost == 0)
+
+    -- The client ends after each single byte of it.
+    fresh(); start(id(1)); act('step'); win(); start(id(2)); act('step'); save(id(2)); menu(); was = files[list]
+    local base, hidden = {}, 0
+    for k,v in pairs(files) do base[k] = v end
+    for at=0,1e6 do
+        files, left = {}, nil
+        for k,v in pairs(base) do files[k] = v end
+        save(id(2)); launch(); left = at
+        local done = pcall(delete,1)
+        left = nil; assert(files[list]:sub(1,#was) == was)
+        launch(); local got = state()
+        -- Before its first byte there is no trace of it, and the saved game is missing.
+        assert(got == (at > 1 and '0 0 0 0' or '2 1 0 1'),at..': '..got); if at > 1 then hidden = hidden+1 end
+        start(id(3)); act('step'); lose(); launch(); assert(state() == (at > 1 and '1 0 1 0' or '3 1 1 1'),at..': '..state())
+        if done then break end
+    end
+    assert(hidden > 20)
+    print('deleted ok')
+end
+
+-- What the page shows.
+local function board()
+    G.P_CENTER_POOLS = {Stake={}}
+    function localize(a) return a.key end
+    number_format = tostring
+    local b = assert(loadfile(root..'/scoreboard.lua'))(results,tally)
+    return b, function()
+        local seen = {}
+        local function text(s) seen[#seen+1] = s end
+        b.draw(text,function(_,s,_,y) if s then text(s) end return nil, y end,{mint={},red={},gold={}})
+        return table.concat(seen,' | ')
+    end
+end
+function parts.page()
+    fresh(); start(id(1)); act('step'); win()
+    local b, show = board()
+    local function open() show(); b.press('board:runs'); show(); b.press('board:run:'..id(1)); assert(show():find('胜利',1,true)) end
+    open(); menu(); G.SETTINGS.profile = 2; frames(); start(id(2)); local s = show()
+    assert(not s:find('胜利',1,true) and not s:find('SEED',1,true),'the other profile: '..s)
+    menu(); G.SETTINGS.profile = 1; frames(); open(); delete(1); s = show(); assert(not s:find('胜利',1,true),'the deleted profile: '..s)
+
+    fresh(); start(id(1)); b, show = board(); show()
+    b.press('board:aspect:kind'); show(); b.press('board:value:nil'); b.press('board:aspect:strategy'); show(); b.press('board:value:none')
+    b.press('board:sums'); act('player'); s = show()
+    assert(s:find('筛选 未记录策略',1,true) and s:find('没有符合筛选',1,true),s)
+    b.press('board:filters'); s = show(); assert(s:find('未记录策略',1,true) and not s:find('全部策略',1,true),s)
+    b.press('board:aspect:strategy'); s = show(); assert(s:find('未记录策略',1,true) and s:find('快速',1,true),s)
+    b.press('board:value:nil'); b.press('board:sums'); show(); b.press('board:runs'); show(); b.press('board:run:'..id(1)); show()
+    b.press('board:more'); s = show(); assert(s:find('至 暂无',1,true),s); b.press('board:more'); s = show(); assert(s:find('权重 暂无',1,true),s)
+    print('page ok')
+end
+
+-- A result that could not be written is told where no panel stands, and only as long as it is so.
+function parts.notice()
+    for _,case in ipairs({'result','hidden','off','open'}) do
+        fresh(); start(id(1)); act('step')
+        local lines = {}
+        love.graphics = setmetatable({print=function(s) lines[#lines+1] = s end,getDimensions=function() return 1280,720 end,getHeight=function() return 720 end},
+            {__index=function() return function() end end})
+        love.mouse, love.event, love.draw, Controller, JimboPilot = {getPosition=function() return 0,0 end}, {}, function() end, {}, {step={}}
+        love.keypressed, love.window = function() end, {hasFocus=function() return true end}
+        SMODS = {load_file=function(name) return loadfile(root..'/'..name) end}
+        G.LANG = {font={FONT={getWidth=function() return 100 end,getHeight=function() return 16 end}}}
+        guidance.plan, guidance.waitingLabel, guidance.visible = function() end, function() end, true
+        local env, b = {supported=true}, board()
+        local speed = {visible=function() return case ~= 'result' end,current=function() return 1 end}
+        local step = JimboPilot.step
+        local panel
+        SMODS.load_file = function(name)
+            local f = loadfile(root..'/'..name)
+            return name ~= 'panel.lua' and f or function(...) panel = f(...); return panel end
+        end
+        assert(loadfile(root..'/controls.lua'))(speed,guidance,env,service,b)
+        if case == 'hidden' then panel.press('hide') elseif case == 'off' then guidance.enabled = false end
+        local function told()
+            lines = {}; love.draw()
+            local _, n = table.concat(lines,' '):gsub('战绩未保存','')
+            return n
+        end
+        assert(told() == 0,case); full = true
+        if case == 'result' then lose() else act('step') end
+        assert(results.failed and told() == 1,case..' does not tell'); full = false; clock = clock+6; frames(); assert(told() == 0,case..' goes on telling')
+        launch(); assert(state():match('^1 0 [01] [01]$'))
+    end
+    print('notice ok')
 end
 
 -- The client ends after each single byte it could write. What was there stays as it was, and what was settled before

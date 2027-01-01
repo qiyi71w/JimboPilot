@@ -36,6 +36,15 @@ local function told(one)
     return one
 end
 
+-- What is written on the screen within one frame.
+local function words()
+    local native,lines=love.graphics.print,{}
+    function love.graphics.print(text,...) lines[#lines+1]=tostring(text); return native(text,...) end
+    frames(1); love.graphics.print=native
+    return table.concat(lines,'|')
+end
+local function counted(text) local _,n=words():gsub(text,''); return n end
+
 local function start(change)
     kit.run(8,change)
     wait('connected',kit.connected,95)
@@ -43,10 +52,11 @@ local function start(change)
 end
 local function ready() wait('ready',function() return kit.over() or inHand() and speed.ready() end,60) end
 -- The first card of the hand, played by a single step. What to play does not come from the package here.
-local function byStep()
+local function byStep(action)
+    action=action or {kind='play',cards={1}}
     local advice=JimboPilot.advice
-    guide.setSource(function(_,reply) reply{protocol=1,revision=1,action={kind='play',cards={1}}} end)
-    wait('advice to play',function() local plan=guide.plan() return plan and plan.ready and plan.kind=='play' end)
+    guide.setSource(function(_,reply) reply{protocol=1,revision=1,action=action} end)
+    wait('advice to play',function() local plan=guide.plan() return plan and plan.ready and plan.kind==action.kind end)
     kit.byKey(); guide.setSource(advice.request,JimboPilot.service.text,advice.follow); ready()
 end
 local function turn() hands.play(1); ready() end
@@ -89,6 +99,7 @@ local function kill() kit.save('result','ok'); kit.send{watch='kill'}; while tru
 -- In one sitting: restarted, given up for a new run, written over from the menu, lost and won.
 function cases.Ends()
     start(); enter(); turn()
+    frames(60); assert(results.entries()[1].best==G.GAME.round_scores.hand.amt and G.GAME.round_scores.hand.amt>0)
     local a=G.GAME.jimbopilot
     expect('playing','0 0 0 1')
     restart(); expect('restarted','0 1 0 1')
@@ -217,6 +228,75 @@ function parts.Profile2()
 end
 function cases.Profile() parts['Profile'..before.part]() end
 
+-- A deleted profile takes its results along, and the page shows nothing of another profile. Everything is clicked.
+local function remove(n)
+    press(anywhere('profile_select'),function() return anywhere('delete_profile') end); frames(20)
+    if G.focused_profile~=n then press(G.OVERLAY_MENU:get_UIE_by_ID('tab_but_'..n),function() return G.focused_profile==n end); frames(20) end
+    wait('button',function() return anywhere('delete_profile') end)
+    local was=G.PROFILES[n]
+    local function warned() local node=G.OVERLAY_MENU:get_UIE_by_ID('warning_text') return node and node.config.colour==G.C.WHITE end
+    press(anywhere('delete_profile'),warned); frames(40); assert(G.PROFILES[n]==was)
+    press(anywhere('delete_profile'),function() return G.PROFILES[n]~=was end); frames(10)
+    if n~=G.SETTINGS.profile then input('key','Escape'); wait('closed',function() return not G.OVERLAY_MENU end) end
+    kit.menu(); frames(20)
+end
+function parts.Delete1()
+    local click=kit.local_
+    start(); enter(); lose(); expect('lost','0 1 0 0')
+    local seed=results.entries()[1].seed
+    start(); enter(); written(); expect('and one being played','0 1 0 1')
+    -- The single run, with its seed.
+    input('key','F1'); click(101,302); click(71,168); click(155,170); click(57,170); click(32,265); click(169,168); click(106,202)
+    frames(3); assert(counted('失败：')==1); click(178,265); click(178,265); frames(3); assert(counted(seed)==1); shot('detail')
+    local list=listed()
+    profile(2); start(); frames(3); local s=words(); assert(not s:find(seed,1,true) and not s:find('失败',1,true) and s:find('没有符合筛选',1,true),s); shot('detail-other')
+    input('key','F1'); enter(); lose(); expect('second profile','0 1 0 0')
+    profile(1); expect('back','0 1 0 1')
+    local own=folder..'1-'..results.entries()[2].id..'.jsonl'
+    remove(1); assert(G.SETTINGS.profile==1); expect('deleted','0 0 0 0')
+    assert(listed():sub(1,#list)==list and love.filesystem.getInfo(own) and not love.filesystem.getInfo(savePath()),'not kept')
+    start(); input('key','F1'); click(101,302); frames(3); s=words()
+    assert(not s:find(seed,1,true) and not s:find('失败',1,true) and s:find('其他对局共 1 局',1,true),s); shot('detail-deleted'); input('key','F1')
+    enter(); lose(); expect('the next profile','0 1 0 0')
+    toMenu(); remove(2); expect('another one deleted','0 1 0 0')
+    again(2,{list=listed()}); frames(30)
+end
+function parts.Delete2()
+    expect('after a restart','0 1 0 0'); assert(listed()==before.list)
+    profile(2); expect('the other one','0 0 0 0')
+end
+function cases.Delete() parts['Delete'..before.part]() end
+
+-- Saved before anything was done, and saved before the mod was there.
+function parts.Old1()
+    guide.toggle(); kit.run(8); written(); toMenu(); guide.toggle()
+    setup('b_continue'); wait('connected',kit.connected,95)
+    byStep{kind='select',blind='Small'}; while not kit.over() do byStep() end; frames(5)
+    local one=told(expect('untouched','0 1 0 0')); assert(tally.kind(one)=='auto' and not one.joined and one.made.step==5)
+    guide.toggle(); kit.run(8,function() level_up_hand(nil,'High Card',true,199) end)
+    hands.selectBlind(); wait('hand',function() return inHand() and speed.ready() end); hands.play(1)
+    wait('settled',function() return anywhere('cash_out') and not G.CONTROLLER.locked end,60); frames(10)
+    press(anywhere('cash_out'),function() return G.STATE==G.STATES.SHOP end)
+    wait('shop',function() return anywhere('toggle_shop') and G.STATE_COMPLETE and not G.CONTROLLER.locked end); frames(60); written()
+    toMenu(); frames(60)
+    local saved=STR_UNPACK(get_compressed(savePath())); assert(saved.STATE==G.STATES.SHOP)
+    saved.GAME.jimbopilot,saved.JimboPilot=nil,nil; compress_and_save(savePath(),saved); G.SAVED_GAME=nil
+    guide.toggle(); setup('b_continue'); assert(G.STATE==G.STATES.SHOP)
+    one=told(expect('from before the mod','0 1 0 1')); assert(one.joined and one.id==G.GAME.jimbopilot)
+    frames(60); assert(not get_compressed(savePath()):find('jimbopilot',1,true),'the game saved by itself')
+    again(2,{id=one.id}); frames(30)
+end
+function parts.Old2()
+    assert(not get_compressed(savePath()):find('jimbopilot',1,true))
+    expect('nothing done','0 1 0 1'); setup('b_continue')
+    local one=told(expect('goes on','0 1 0 1')); assert(one.id==before.id and G.GAME.jimbopilot==one.id)
+    press(anywhere('toggle_shop'),function() return G.STATE==G.STATES.BLIND_SELECT end)
+    wait('blind',function() return G.blind_select and speed.ready() end,30); enter(); written(); toMenu(); setup('b_continue'); ready()
+    expect('with its name','0 1 0 1'); assert(G.GAME.jimbopilot==one.id)
+    restart(); expect('given up','0 2 0 1')
+end
+function cases.Old() parts['Old'..before.part]() end
+
 -- A file that cannot be written, and one that went bad. The run goes on, and the file keeps what it has.
 local root=love.filesystem.getSaveDirectory()..'/'..folder
 local function allow(on) assert(os.execute(("chmod -R %s '%s'"):format(on and 'u+w' or 'a-w',root))==0) end
@@ -237,6 +317,16 @@ function parts.Fault2()
     start(); kit.advised(); shot('damaged'); input('key','F1'); kit.local_(101,302); frames(3); shot('damaged-page')
     kit.local_(27,302); frames(3); shot('damaged-seen'); input('key','F1')
     enter(); lose(); expect('goes on','0 2 0 0'); assert(listed():sub(1,#before.list)==before.list)
+    -- A result that cannot be written, on the page that tells of the loss. Then with the panel hidden, and with no help.
+    local warning='战绩未保存'
+    start(); enter(); allow(false); lose(); frames(150); expect('not written','0 3 0 0')
+    assert(results.failed and not speed.visible() and counted(warning)==1); shot('failed-result')
+    kit.resize(1024,768); shot('failed-result-narrow'); kit.resize(960,540)
+    allow(true); wait('written',function() return not results.failed end,20); frames(3); assert(counted(warning)==0); expect('written','0 3 0 0'); shot('written-result')
+    start(); enter(); input('key','F2'); allow(false); turn(); kit.advised(); assert(results.failed and counted(warning)==1); shot('failed-hidden')
+    guide.toggle(); frames(5); assert(counted(warning)==1); shot('failed-off')
+    allow(true); wait('written',function() return not results.failed end,20); frames(3); assert(counted(warning)==0); shot('written-off')
+    guide.toggle(); input('key','F2')
 end
 function cases.Fault() parts['Fault'..before.part]() end
 
