@@ -178,11 +178,44 @@ python3 tests/counts.py --same "$RUNS/$PLAYER_RUN" "$RUNS/$STEP_RUN"
 - `Each`：玩家把每种命令至少做一次。
 - `House`：背面的牌被打出、弃掉、使用消耗牌，包括符印和占卜。`Midas`、`Vampire`、`Dna` 核对改变或复制已打出的牌的小丑牌。
 - `Psychic`、`Heart`：积分卡遇到不允许的牌型，或被停用。
-- `Off`：中途加入、关闭再开启、继续存档。
+- `Off`：中途加入和关闭再开启从空计数开始，继续存档接着原来的计数。
 - `Sort`：牌序不变、只换排序方式也算一次命令，再点同一种不算。`Turns`：手牌和小丑牌由玩家和单步各向左、向右移一位，再隔位移动，核对记录、页面和 `previous` 中的位置。
 - `Player`、`Step`：同一组动作分别由玩家和单步完成。`Hurry`：移牌、连续操作和页面被拒绝时怎样登记。
 
 `counts.py` 列出见过和没见过的命令、从空计数开始的位置与原因，核对每页的真值是否落在推理包返回的范围内。真值在读取页面的同一刻取样。有页面没收到应答、离开卡包后丢了可选数、报出牌组里没有的牌面，或积分卡未计手数不符，都算失败。底注中途从空计数开始后，推理包不知道之前打出过的牌，到下一底注开始前，给出的张数允许低于真值，这些页在 `below it after an empty start` 下逐页列出。其余页面必须在范围内，任何一页都不能高于真值。`--same` 要求两次运行的记录除执行者和时刻外完全相同。
+
+## 读档和推理包重启
+
+```sh
+run --build "$PACKAGE" --limit 900 R-Whole-24 R-Menu-24 R-Kill-24 R-Cut-24 R-Broken-24 R-Poison-24 R-Follow-24
+run --build "$PACKAGE" --limit 900 R-Quit-24
+# 运行目录里有 evidence/again 时，用它的数据启动下一个客户端，直到没有为止。
+run --build "$PACKAGE" --limit 900 --resume "$RUNS/$QUIT_RUN" R-Quit-24
+python3 tests/saved.py steps "$RUNS/$WHOLE_RUN" "$RUNS/$MENU_RUN" "$RUNS/$KILL_RUN" "$RUNS/$CUT_RUN" "$RUNS/$QUIT_RUN1" "$RUNS/$QUIT_RUN2"
+```
+
+`R` 使用 `tests/client/saved.lua`，玩家的动作与 `H` 共用。同一段对局共 19 张页面，含选盲、打出背面牌、弃牌、结算、商店、刷新、开包和下一回合。`evidence/steps.jsonl` 逐页记录发出的页面和推理包返回的计数。
+
+- `Whole`：不中断，作为对照。
+- `Menu`：在每个中断点回主菜单再继续，最后新开一局核对标识不同。`Quit`：在每个中断点退出客户端，由下一个客户端继续。
+- `Kill`：在每个中断点结束推理包进程。`Cut`：动作刚被游戏接受、还在结算时结束进程。
+- `Broken`：逐一改坏存档字段，包括去掉全部字段，等同旧版本的存档。每次都要继续给建议。
+- `Poison`：格式正确、数值矛盾的计数会让适配包在下一次出牌时退出。核对它最多交给一个新进程。
+- `Follow`：建议仍然有效时，为移牌登记的页面被拒绝。建议和授权当帧作废，旧任务不能提交，无关的错误不影响建议。
+
+`saved.py steps` 要求每页的页面和计数都与对照逐字相同。唯一的例外是 `blind.prepped`：游戏读档时不恢复这个标志，不装模组也一样，只在这一项上不同的步骤会单独列出。
+
+### 存档对照
+
+```sh
+run --build "$PACKAGE" R-Bare-24 R-With-24
+python3 tests/saved.py saves "$RUNS/$BARE_RUN" "$RUNS/$WITH_RUN"
+# 卸载后继续打，再装回来。
+run --build "$PACKAGE" --resume "$RUNS/$WITH_RUN" R-Bare-24
+run --build "$PACKAGE" --resume "$RUNS/$BARE_RUN2" R-With-24
+```
+
+`Bare` 不安装模组，`With` 安装，两者由 `tests/client/bare.lua` 用同一种子走同样的 14 步。`saves.jsonl` 记录每次存档的时机、调用位置和大小，`save*.txt` 列出存档里的每个值。`saved.py saves` 要求调用次数和时机相同；去掉模组的字段和游戏的对象编号后，其余的值也相同；并检查新增内容里没有种子和隐藏信息。
 
 ## 公开页面实机检查
 

@@ -24,7 +24,7 @@ function record.read(...)
     local p=record.page
     if p then truth(p.n) end
     for _,e in ipairs(commands) do
-        entries(page.encode{n=p and p.n or null,command=e.command or null,by=e.by,at=e.at,turned=e.turned,settled=e.settled~=nil})
+        entries(page.encode{n=p and p.n or null,command=e.command or null,by=e.by or 'saved',at=e.at,turned=e.turned,settled=e.settled~=nil})
     end
     return view,reason
 end
@@ -64,10 +64,11 @@ local send=service.send
 function service.send(line)
     local m=JSON.decode(line)
     if m.op=='page' then
+        -- A new package is told once more of the page before this one. That is not a page of its own.
         local p=record.page
-        wire(('{"op":"page","n":%d,"game":"%s","command":%s,"counts":%s,"turned":%s,"reason":%s,"state":"%s"}'):format(m.n,m.game,
+        wire(('{"op":"page","n":%d,"game":"%s","command":%s,"counts":%s,"turned":%s,"reason":%s,"state":"%s","again":%s}'):format(m.n,m.game,
             service.member(line,'command'),service.member(line,'counts'),service.member(line,'turned'),
-            JSON.encode(p.reason or ''),p.view.state))
+            JSON.encode(p.reason or ''),m.visible.state,tostring(m.n~=p.n)))
     elseif m.op=='ask' then wire(('{"op":"ask","page":%d,"previous":%s}'):format(m.page,service.member(line,'previous'))) end
     return send(line)
 end
@@ -307,7 +308,7 @@ function cases.Heart()
     for _=1,3 do note('loyalty debuffed',find(G.jokers,'j_loyalty_card').debuff); did('play 1',play,1) end
 end
 
--- The assistant joins late, is turned off for a while, and a saved run goes on. Advice returns each time.
+-- The assistant joins late and is turned off for a while. Then a saved run goes on with its counts.
 function cases.Off()
     guide.toggle(); assert(not guide.enabled)
     run(8)
@@ -328,14 +329,15 @@ function cases.Off()
     discard(1); wait('discarded',function() return inHand() and speed.ready() end); frames(10)
     assert(record.page.command==nil and #record.commands==1)
     guide.toggle(); anew('closed'); assert(record.made.player==4)
-    did('play 2',play,2); shot('again')
+    p=did('play 2',play,2); shot('again')
     G.FUNCS.go_to_menu(); kit.menu()
     G.FUNCS.start_run(nil,{savetext=STR_UNPACK(get_compressed(G.SETTINGS.profile..'/save.jkr'))})
     -- To go on with a saved run unlocks a joker the first time.
     wait('unlocked',function() return G.OVERLAY_MENU and button(G.OVERLAY_MENU,'continue_unlock') end,60); frames(20)
     press(button(G.OVERLAY_MENU,'continue_unlock'),function() return not G.OVERLAY_MENU end)
-    wait('continued',function() return inHand() and speed.ready() end,60)
-    anew('start'); did('play 1',play,1)
+    wait('continued',function() return record.page and record.page.view and record.page.counts end,60); advised()
+    local q=record.page; assert(q.command=='play 2' and not q.reason and q.text==p.text and q.counts==p.counts)
+    did('play 1',play,1)
 end
 
 -- Two clicks that leave no time for a page, and pages that no command led to. The package says only what stands here.
@@ -392,9 +394,12 @@ function cases.Hurry()
     onward(n); assert(speed.request(4)); p=kit.newest(); note('rush',record.page.reason,record.page.previous,raw)
     assert(not p.command and raw=='null' and record.page.reason=='hurried' and record.page.previous=='open 0' and card.area==G.jokers)
     turn(function() return {{op='skip_pack'}} end); shot('rush')
-    -- After a refusal the package holds no page: the next one starts anew.
+    -- After a refusal the package holds no page: the same table is told anew, from empty counts. Refused again, it has
+    -- no advice, and the next one starts empty as well.
     n=count.page; pass(); onward(n); p=kit.newest(); assert(p.command=='skip_pack')
-    kit.say('page-error',{game=p.game,n=p.n,code='counts'}); wait('refused',function() return guide.reason end)
+    kit.say('page-error',{game=p.game,n=p.n,code='counts'}); onward(p.n); p=kit.newest()
+    assert(not p.command and raw=='null' and record.page.reason=='refused' and record.page.previous=='skip_pack' and not guide.reason)
+    kit.say('page-error',{game=p.game,n=p.n,code='page'}); wait('refused',function() return guide.reason end)
     leave(); onward(p.n); p=kit.newest(); assert(not p.command and raw=='null' and record.page.reason=='refused')
     turn(function() return {{op='select'}} end)
     assert(record.made.step==0)
@@ -635,3 +640,6 @@ function cases.Game()
         ..' round '..g.round..'\nplayer '..record.made.player..' step '..record.made.step..'\n')
     assert(kit.over(),'the game did not end in time')
 end
+
+return {begin=begin,did=did,down=down,hand=hand,pick=pick,play=play,discard=discard,use=use,find=find,add=add,boss=boss,stock=stock,
+    selectBlind=selectBlind,cash=cash,buy=buy,spend=spend,take=take,pass=pass,leave=leave,reroll=reroll}

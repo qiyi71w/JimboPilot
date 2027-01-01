@@ -825,15 +825,21 @@ function cases.Walk()
     note('covered',covered(),count.page,count.ask)
 end
 
--- Route H plays by itself and looks at what the record makes of it.
-if os.getenv('PROBE_ROUTE')=='H' then
-    assert(loadfile(os.getenv('HOME')..'/probe/record.lua'))(cases,{note=note,save=save,wait=wait,frames=frames,shot=shot,
+-- Route H plays by itself and looks at what the record makes of it. Route R breaks that off and goes on.
+local route=os.getenv('PROBE_ROUTE')
+if route=='H' or route=='R' then
+    local kit={note=note,save=save,wait=wait,frames=frames,shot=shot,
         input=input,send=function(event) clicks=clicks+1; send(clicks,event) end,center=center,still=still,press=press,toggle=toggle,
         button=button,anywhere=anywhere,drag=drag,byHand=byHand,byKey=byKey,byWords=byWords,answered=answered,
         advised=advised,over=over,onward=onward,run=run,menu=menu,connected=connected,shelf=shelf,rich=rich,
         driven=driven,asked=asked,advice=advice,line=line,pageSent=pageSent,askSent=askSent,say=say,ref=ref,
         count=count,limit=limit,began=began,last=function() return last end,newest=newest,
-        quick=function(on) quick=on end,hold=function(on) holding=on end,held=function() return held end})
+        quick=function(on) quick=on end,hold=function(on) holding=on; if on then held=nil end end,
+        held=function() return held end,accept=accept,facts=facts,
+        -- Ends the package's process from outside.
+        kill=function() clicks=clicks+1; send(clicks,{watch='package'}) end}
+    local hands=assert(loadfile(os.getenv('HOME')..'/probe/record.lua'))(cases,kit)
+    if route=='R' then assert(loadfile(os.getenv('HOME')..'/probe/saved.lua'))(cases,kit,hands) end
 end
 
 local co=coroutine.create(function()

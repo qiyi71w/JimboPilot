@@ -138,6 +138,12 @@ def follow(ev, game, pid, window, handles, limit):
                 if child not in handles:
                     handles[child] = need(K.OpenProcess(0x100000, False, child))
             (ev / f'processes{number}.json').write_text(json.dumps(rows))
+            if event['watch'] == 'package':
+                for child, name in rows:
+                    if 'python' in name.lower():
+                        end = need(K.OpenProcess(1, False, child))
+                        K.TerminateProcess(end, 9)
+                        K.CloseHandle(end)
             if event['watch'] == 'kill':
                 (ev / 'killed').touch()
                 K.TerminateProcess(game, 9)

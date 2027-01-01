@@ -80,7 +80,7 @@ def check(pages):
 
 def audit(run):
     wire, judge = lines(run, 'wire.jsonl'), {row['n']: row for row in lines(run, 'judge.jsonl')}
-    told = {m['n']: m for m in wire if m.get('op') == 'page'}
+    told = {m['n']: m for m in wire if m.get('op') == 'page' and not m['again']}
     answers = {m['n']: m['counts'] for m in wire if m.get('event') == 'page'}
     refused = [m for m in wire if m.get('event') in ('page-error', 'error', 'reject')]
     silent = [n for n in told if n not in answers]
@@ -88,13 +88,13 @@ def audit(run):
     empty = [(n, m['reason'], f"ante {judge[n]['ante']} round {judge[n]['round']} {m['state']}") for n, m in told.items()
              if m['command'] is None and m['counts'] is None]
     same = [n for n, m in told.items() if m['counts'] is not None]
-    altered = [n for n in same if told[n]['counts'] != answers.get(n - 1)]
+    altered = [n for n in same if told[n]['counts'] != answers[max(k for k in answers if k < n)]]
     entries = lines(run, 'record.jsonl')
     ops = Counter((e['command'] or 'unknown').split()[0] for e in entries)
     by = Counter(e['by'] for e in entries)
     # After a pack the choices it opened with must still be known.
     after = sum(1 for n, m in told.items() if answers.get(n) and answers[n]['choices'] and not m['state'].endswith('_PACK'))
-    loyal = [(judge[n]['loyalty']['shown'], counts['missed']) for n, counts in answers.items() if judge[n]['loyalty']]
+    loyal = [(judge[n]['loyalty']['shown'], counts['missed']) for n, counts in answers.items() if n in told and judge[n]['loyalty']]
     print(f'{Path(run).name}: pages {len(told)}, answered {len(answers)}, refused {len(refused)}, outside of the truth {len(bad)}, '
           f'below it after an empty start {len(short)} pages {short}')
     print('  commands', sum(ops.values()), dict(sorted(ops.items())), dict(by))
