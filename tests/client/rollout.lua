@@ -181,7 +181,8 @@ function cases.Revise()
     wait('page',function() return kit.count.page>pages end); from=now()
     wait('failed',function() return service.reason end,70); took=now()-from; note('failed after',took,service.reason)
     assert(service.reason=='推理包读取局面超时' and took>=19.8 and took<20.5,'failed after '..took)
-    full.silent(false); modes.set('manual','strategy','balanced'); wait('ready',kit.connected,60); a=question(a.id)
+    -- The third failure: the rollout that the player's hand cut short never ended either. So it waits for the player.
+    full.silent(false); modes.set('manual','strategy','balanced'); input('key','F4'); wait('ready',kit.connected,60); a=question(a.id)
     -- The button: from the next question on.
     immediate(a,play(a,1)); thinking(a); plan=guide.plan()
     turn(); assert(modes.manual.strategy=='deep' and modes.auto.strategy=='balanced' and advice.point.strategy=='balanced')
@@ -254,7 +255,7 @@ function cases.Minute()
     modes.set('auto','strategy','deep'); full.setting(0,4); full.silent(true)
     local pages=kit.count.page
     full.on(); wait('page',function() return kit.count.page>pages end)
-    local from,n,g,before=now(),made(),#grants,waited()
+    local from,n,g,before=sentAt,made(),#grants,waited()
     quiet(17,'registering'); full.silent(false); kit.say('page',{game=G.GAME.jimbopilot,n=record.page.n,counts={kept=true}})
     local a=question(); assert(a.budget_ms==60000 and a.think); quiet(17,'asked')
     immediate(a,play(a,1)); thinking(a); quiet(30,'thinking'); shot('deep')
