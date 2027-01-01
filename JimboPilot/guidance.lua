@@ -191,10 +191,13 @@ end
 local function check()
     local ready = not not scene.ready(point.phase)
     local moves = action and action.moves
-    if moves and not moves.done then
+    if moves then
         local reason = scene.validate(point)
         if reason then clear(reason); return end
-        if not scene.reorder.refresh(moves,ready) then
+        local there = scene.reorder.refresh(moves,ready)
+        -- The player made another table of it. That one gets advice of its own.
+        if moves.lost then retire(); return end
+        if not there then
             action.ready = moves.ready
             guidance.status = action.ready and moves.label or '等待就绪'
             return action
