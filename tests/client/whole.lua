@@ -23,7 +23,7 @@ function Game:start_run(args,...)
     begin(self,args,...)
     if G.GAME==was then return end
     if change and not (args and args.savetext) then change(G.GAME,G.GAME.round_resets) end
-    local one={id=G.GAME.jimbopilot,deck=G.GAME.selected_back.effect.center.key,stake=G.GAME.stake,seed=G.GAME.pseudorandom.seed,
+    local one={time=os.time(),id=G.GAME.jimbopilot,deck=G.GAME.selected_back.effect.center.key,stake=G.GAME.stake,seed=G.GAME.pseudorandom.seed,
         seeded=not not G.GAME.seeded,loaded=args and args.savetext~=nil or false}
     runs[#runs+1]={id=one.id,deck=one.deck,at=now(),commands=0,thought=0,late=0}
     event('run',one)
@@ -34,7 +34,7 @@ for _,name in ipairs({'play_cards_from_highlighted','discard_cards_from_highligh
     'buy_from_shop','sell_card','reroll_shop','toggle_shop','use_card','skip_booster','reroll_boss'}) do
     local native=G.FUNCS[name]
     G.FUNCS[name]=function(node,hook,...)
-        if not hook and node and node.UIBox and G.STAGE==G.STAGES.RUN then event('native',{run=G.GAME.jimbopilot,name=name}) end
+        if not hook and node and node.UIBox and G.STAGE==G.STAGES.RUN then event('native',{run=G.GAME.jimbopilot,name=name,speed=speed.current()}) end
         return native(node,hook,...)
     end
 end
@@ -72,7 +72,17 @@ end
 local read=record.read
 function record.read(...) commands(); return read(...) end
 
--- The result page, the plan and the settings, each when it changes.
+local function planned()
+    local plan,text=series.plan(),love.filesystem.read(planFile)
+    if not plan then event('plan',{file=text}); return end
+    local sum=series.sum()
+    event('plan',{plan=plan.id,run=plan.run,goal=plan.goal,last=plan.last,won=sum.won,lost=sum.lost,broken=sum.broken,file=text and text:match('([^\n]*)\n*$')})
+end
+-- What it came to in the end, before it goes.
+local drop=series.drop
+function series.drop() planned(); return drop() end
+
+-- The result page, the plan, the settings and the game's own notices, each when it changes.
 local last,handed={},nil
 local function differs(name,value) if last[name]==value then return false end; last[name]=value; return true end
 local function look()
@@ -80,17 +90,16 @@ local function look()
     local result,g=speed.result(),G.GAME
     if differs('result',result) and result then
         runs[#runs].result,runs[#runs].over=result,now()
-        event('result',{run=g.jimbopilot,result=result,ante=g.round_resets.ante,round=g.round,best=best(),win_ante=g.win_ante})
+        event('result',{run=g.jimbopilot,result=result,ante=g.round_resets.ante,round=g.round,best=best(),win_ante=g.win_ante,
+            blind=g.blind.config.blind.key or 'none'})
         love.graphics.captureScreenshot('result-'..#runs..'.png')
     end
     local plan=series.plan()
     local sum=plan and series.sum()
     local state=plan and table.concat({plan.id,plan.run,plan.goal,tostring(plan.last),sum.won,sum.lost,sum.broken},' ') or 'none'
-    if differs('plan',state) then
-        local text=love.filesystem.read(planFile)
-        event('plan',plan and {plan=plan.id,run=plan.run,goal=plan.goal,last=plan.last,won=sum.won,lost=sum.lost,broken=sum.broken,
-            file=text and text:match('([^\n]*)\n*$')} or {file=text})
-    end
+    if differs('plan',state) then planned() end
+    local notices=G.achievement_notification~=nil or G.E_MANAGER.queues.achievement[1]~=nil
+    if differs('notices',notices) then event('notices',{on=notices}) end
     local mode=auto.mode()
     local own=modes[mode]
     local set=table.concat({mode,tostring(auto.kind()),tostring(speed.override),own.gap or '',own.strategy,JimboPilot.advice.strategy,tostring(results.failed)},' ')
@@ -170,7 +179,8 @@ function cases.Gold()
     full.on(); alone(1); full.told('本局已打完，自动停止','下一步由你选择')
 end
 
--- One grant for as many runs as there are decks in PROBE_DECKS, in that order.
+-- One grant for as many runs as there are decks in PROBE_DECKS, in that order. The click that gives it is the last input of
+-- all, so the panel stays as large as it is.
 function cases.Long()
     local order,n={},1
     for deck in os.getenv('PROBE_DECKS'):gmatch('[%w_]+') do order[#order+1]=deck end
@@ -186,7 +196,6 @@ function cases.Long()
     while modes.plan.goal~=#order do click(modes.plan.goal>#order and 53 or 119,201); frames(2) end
     click(155,233); frames(2); assert(modes.plan.deck=='random' and modes.plan.rest==3 and modes.series.strategy=='balanced'); shot('plan')
     click(43,169); frames(2); click(141,265); wait('series',function() return auto.kind()=='series' end,5)
-    input('key','F1')
     alone(#order); full.told('持续运行结束，已完成 '..#order..'/'..#order..' 局','下一步由你选择')
 end
 -- The same with a single hand and no discards for every blind, so that it is over in minutes.
