@@ -23,7 +23,8 @@ local function expect(label,wanted)
     note('results',label,got)
     assert(got==wanted,label..': '..got..', not '..wanted)
     local written={}
-    for text in listed():gmatch('[^\n]+') do
+    -- What stands before the last of these lines belongs to a profile that was deleted.
+    for text in (listed():match('.*\n%["deleted"[^\n]*(.*)') or listed()):gmatch('[^\n]+') do
         local ok,one=pcall(JSON.decode,text)
         if ok then assert(seen[one.id] and not written[one.id],'the list has a run twice'); written[one.id]=true; filed=filed+1 end
     end
