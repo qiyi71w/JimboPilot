@@ -13,6 +13,7 @@ local pages, clicks, actor = 0, 0, 'player'
 local run, trying, last, held, closed
 -- The button whose own code is running.
 local pressed
+local listener
 local departures = {hand=0,jokers=0}
 
 local function reset()
@@ -73,6 +74,12 @@ local function accept(entry)
     row[#row+1] = entry
     table.sort(row,function(a,b) return a.n < b.n end)
     if row[3] then table.remove(row,2) end
+    if listener then listener(entry) end
+end
+
+-- `f(entry)` gets every command in the moment it is accepted, also while the assistant is off.
+function record.onAccept(f)
+    listener = f
 end
 
 -- Takes down the clicks that the game has come to accept.

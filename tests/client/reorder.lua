@@ -31,7 +31,7 @@ end
 local center,windowInput=assert(loadfile(os.getenv('HOME')..'/probe/window_input.lua'))(save,wait,frames)
 local function input(action,target,dest)
     local x,y,tx,ty=0,0,0,0
-    if action=='panel' then x,y=855,385
+    if action=='panel' then x,y=842,385
     elseif action~='key' then x,y=center(target) end
     if dest then
         tx,ty=center(dest)

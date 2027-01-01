@@ -4,7 +4,9 @@ local guidance, service, page, record = ...
 local now, null = love.timer.getTime, page.null
 -- Seconds for a registration, and again for the advice.
 local WAIT = 20
-local advice = {}
+-- `strategy` is the one in effect. `point` is what stands behind the newest decision, for the results: the strategy it
+-- was asked with, whether the package itself told that it began a rollout, and the seconds until its newest advice.
+local advice = {strategy='fast'}
 local zones = {'hand','jokers','consumables','shop_jokers','shop_vouchers','shop_booster','pack_cards'}
 local run, game
 local asks = 0
@@ -148,6 +150,7 @@ function advice.request(view, reply)
         for i=1,#view[zone] do targets[zone][i] = zone..':'..i end
     end
     pending = {page=record.page,view=view,reply=reply,targets=targets}
+    advice.point = {strategy=advice.strategy,rollout=false,start=now()}
     advice.follow()
 end
 
@@ -204,7 +207,10 @@ service.onMessage(function(m, text)
     elseif event == 'immediate' and not p.told then
         p.told, due = true, nil
         local action = translate(p,m.action)
-        if action then answer(p,{action=action}) else refuse(p,'action') end
+        if action then
+            advice.point.seconds = now()-advice.point.start
+            answer(p,{action=action})
+        else refuse(p,'action') end
     elseif event == 'end' then
         if not p.told then refuse(p,m.reason) else pending = nil end
     end

@@ -35,11 +35,12 @@ class Lua:
             f.argtypes = [C.c_void_p]
 
     def run(self, script, *args):
-        """A script of this folder with these strings, in the current folder."""
+        """A script with these strings, in the current folder. A bare name is one of this folder."""
         s = self.lib.luaL_newstate()
         self.lib.luaL_openlibs(s)
-        code = (HERE / script).read_bytes()
-        failed = self.lib.luaL_loadbuffer(s, code, len(code), b'@' + script.encode())
+        script = HERE / script
+        code = script.read_bytes()
+        failed = self.lib.luaL_loadbuffer(s, code, len(code), b'@' + script.name.encode())
         if not failed:
             for x in args:
                 self.lib.lua_pushstring(s, str(x).encode())

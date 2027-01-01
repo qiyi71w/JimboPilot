@@ -1,4 +1,4 @@
-local speed,guide,environment,service = ...
+local speed,guide,environment,service,scoreboard = ...
 local step = JimboPilot.step
 local layout = assert(SMODS.load_file('layout.lua'))()
 local g,utf8 = love.graphics,require('utf8')
@@ -8,8 +8,8 @@ local paper,gold,mint = {1,1,0.97},{1,0.81,0.28},{0.37,1,0.77}
 local red,grey,blue = {1,0.48,0.44},{0.77,0.86,0.86},{0.025,0.38,0.65}
 local panel = {base=base,gold=gold,mint=mint,red=red,unit=layout.unit,cancelDrag=layout.finish}
 local full,hidden,page,fieldView = false,false,'controls',1
--- By their place in the saved settings. The fourth is kept for the results.
-local fields = {[1]='进度',[2]='计时',[3]='耗时',[5]='速度'}
+-- By their place in the saved settings.
+local fields = {'进度','计时','耗时','战绩','速度'}
 local starts=setmetatable({},{__mode='k'})
 local areas,used,hover,down = {},0
 local detailPage = 1
@@ -72,11 +72,14 @@ function panel.press(id,x,y,held)
     elseif id=='minus' then zoom(-1)
     elseif id=='plus' then zoom(1)
     elseif id=='reset' then layout.reset()
-    elseif id=='controls' or id=='details' or id=='fields' then page=id; detailPage=1
+    elseif id=='controls' or id=='details' or id=='results' or id=='fields' then
+        page=id; detailPage=1
+        scoreboard.open()
     elseif id=='prev' then detailPage=detailPage-1
     elseif id=='next' then detailPage=detailPage+1
     elseif id=='view' then fieldView=3-fieldView
     elseif type(id)=='number' then layout.toggle(fieldView,id)
+    elseif scoreboard.press(id) then return
     elseif id=='1' or id=='4' or id=='native' then speed.request(tonumber(id) or id) end
 end
 
@@ -200,9 +203,14 @@ local function summary(plan,label)
         if guide.saveFailed or layout.failed then message='设置未保存'
         elseif plan and not after then message=plan.terms end
     end
+    -- What a grant is about to do comes before trouble with the results, and the results stand here while nothing else
+    -- has to be said.
+    local open=full and page=='results'
+    message=message or not after and scoreboard.trouble(open)
     if message then text(message,12,118,188,16,gold)
     elseif after then text(after,12,118,188,16,paper)
-    elseif guide.hint then text(guide.hint,12,118,188,16,grey) end
+    elseif guide.hint then text(guide.hint,12,118,188,16,grey)
+    elseif shown(view,4) and not open then text(scoreboard.line(),12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
     elseif shown(view,3) and (plan or label) and guide.elapsed then
@@ -232,13 +240,9 @@ end
 
 local function fieldSettings()
     button('view',fieldView==1 and '精简字段' or '完整字段',10,156,94,blue)
-    local place=1
-    for i=1,5 do
-        if fields[i] then
-            local on=shown(fieldView,i)
-            button(i,fields[i]..(on and ' 开' or ' 关'),10+(place%2)*98,156+math.floor(place/2)*32,94,on and mint)
-            place=place+1
-        end
+    for i,name in ipairs(fields) do
+        local on=shown(fieldView,i)
+        button(i,name..(on and ' 开' or ' 关'),10+(i%2)*98,156+math.floor(i/2)*32,94,on and mint)
     end
     text('点左上角切换要设置的视图',12,266,188,16,grey)
 end
@@ -309,9 +313,10 @@ end
 
 local function footer(y)
     if full then
-        button('controls','控制',10,y,46,page=='controls' and blue)
-        button('details','详情',60,y,46,page=='details' and blue)
-        button('fields','字段',110,y,46,page=='fields' and blue)
+        button('controls','控制',10,y,34,page=='controls' and blue)
+        button('details','详情',47,y,34,page=='details' and blue)
+        button('results','战绩',84,y,34,page=='results' and blue)
+        button('fields','字段',121,y,34,page=='fields' and blue)
     else button('hide','隐藏面板',10,y,145,well) end
     if hover=='lock' then
         box(10,y,146,28,well)
@@ -323,6 +328,21 @@ local function footer(y)
     g.line(x,t+12,x,t+6,x+2,t+4,x+8,t+4,x+10,t+6,x+10,t+10)
     g.rectangle('fill',173,t+11,16,10,2)
     box(180,t+14,2,5,face,1)
+end
+
+-- Results that could not be written are told wherever the panel itself does not stand, below the place of its button.
+local function unsaved()
+    box(-86,34,192,32,well)
+    text(scoreboard.unsaved(),-82,50,184,16,gold)
+end
+function panel.drawAway()
+    if not scoreboard.unsaved() then return end
+    local w,h=g.getDimensions()
+    local u=layout.unit()
+    g.push('all'); g.origin(); g.setShader()
+    g.translate(w-118*u,h/2-18*u); g.scale(u)
+    unsaved()
+    g.pop()
 end
 
 function panel.draw(plan,held)
@@ -366,6 +386,7 @@ function panel.draw(plan,held)
             box(-86,top,192,32,well)
             text(message,-82,top+16,184,16,gold)
         end
+        if scoreboard.unsaved() then area('body',-86,34,192,32); unsaved() end
         if guide.enabled and guide.visible then
             if service.experimental then
                 area('body',-62,0,56,28)
@@ -375,7 +396,7 @@ function panel.draw(plan,held)
             area('body',-86,-44,192,38)
             g.translate(-96,-108)
             decision(plan,label)
-        elseif guide.saveFailed then text('设置未保存',0,47,110,16,gold) end
+        elseif guide.saveFailed then text('设置未保存',0,scoreboard.unsaved() and 83 or 47,110,16,gold) end
         return
     end
     local h=height()
@@ -390,6 +411,7 @@ function panel.draw(plan,held)
     summary(plan,label)
     if full then
         if page=='controls' then controls()
+        elseif page=='results' then scoreboard.draw(text,button,panel)
         elseif page=='fields' then fieldSettings()
         else details(plan) end
     end

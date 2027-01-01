@@ -131,6 +131,7 @@ local function agree(m)
     end
     local reason = mismatch(m)
     if reason then return service.fault(reason) end
+    service.identity = {package=m.package,engine=m.engine,sha256=m.sha256}
     service.state, deadline = 'ready', nil
     service.reason, service.hint = nil, nil
 end
