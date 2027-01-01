@@ -1,5 +1,5 @@
 -- Advice from the inference package in the real client. Loaded by the private test profile. Some cases use the
--- adapter around the real build, the others a package that says what this driver writes.
+-- real package, the others one that says what this driver writes.
 local mode,fps,limit=os.getenv('PROBE_MODE'),tonumber(os.getenv('PROBE_FPS')),tonumber(os.getenv('PROBE_LIMIT'))
 local guide,step,speed,service,page=JimboPilot.guidance,JimboPilot.step,JimboPilot.speed,JimboPilot.service,JimboPilot.page
 local now,dir=love.timer.getTime,os.getenv('HOME')..'/evidence/'
@@ -67,6 +67,7 @@ local function input(action,target,to,low)
     note('input',clicks,action,type(target)=='table' and (target.ID or target.config.button) or target,event.x,event.y)
     send(clicks,event)
 end
+local badge=assert(loadfile(os.getenv('HOME')..'/probe/badge.lua'))(note)
 local function resize(w,h) love.window.updateMode(w,h,{fullscreen=false,vsync=0}); love.resize(w,h); frames(8) end
 
 -- The wire, as the client uses it.
@@ -266,7 +267,7 @@ local function detailed(label)
 end
 
 -- The scripted package says only what stands here.
-local folder='JimboPilot/packages/p4a8-dev1-counts/'
+local folder='JimboPilot/packages/'..love.filesystem.getDirectoryItems('JimboPilot/packages')[1]..'/'
 local function line(text) assert(love.filesystem.append(folder..'say',text..'\n')) end
 local function say(event,m)
     m.v,m.event=1,event
@@ -442,16 +443,19 @@ end
 
 -- The stream ends at each stage. A grant ends with it, before the package is replaced.
 local broken
-local function breaks(label,reason)
+local function noteFault(reason)
+    broken={reason=reason,step=step.status,plan=guide.plan(),frame=frame}; note('fault',reason,step.status)
+end
+local function breaks(label,real)
     local n=count.page
     broken=nil
-    line('exit')
+    if real then assert(service.send('{"v":1,"op":"quit"}')) else line('exit') end
     wait('broken '..label,function() return broken end)
     assert(broken.reason=='推理包意外退出' and broken.step~='单步执行' and not broken.plan)
     return n
 end
 function cases.Break()
-    service.onFault(function(reason) broken={reason=reason,step=step.status,plan=guide.plan(),frame=frame}; note('fault',reason,step.status) end)
+    service.onFault(noteFault)
     driven()
     local a=asked()
     advice(a,{{op='select'}}); advised()
@@ -477,6 +481,34 @@ function cases.Break()
     assert(G.GAME.round==1 and submitted==spent+1)
     wait('restarted',connected,60); advice(asked(count.page-1),{{op='play',cards={'hand:1'}}}); advised()
     frames(30); assert(submitted==spent+1)
+end
+
+-- The same with the real package, which leaves when it is told to: taken over or cut off before the click nothing is
+-- submitted, cut off after it the hand counts once.
+function cases.Cut()
+    service.onFault(noteFault)
+    run(8); wait('connected',connected,95); advised()
+    local n=count.page
+    press(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'),function() return G.GAME.round==1 end); onward(n)
+    local round=G.GAME.current_round
+    local before,spent
+    local function grant()
+        assert(advised()); before,spent=facts(),submitted
+        holding=true; input('key','F9'); wait('held',function() return held end); assert(step.status=='单步执行')
+    end
+    local function late(label)
+        assert(step.status=='已停止')
+        holding=false; held.due=0; step.wake(held); held=nil; frames(20); untouched(before,spent,label); assert(byStep==0)
+    end
+    grant(); toggle(G.hand.cards[1]); late('taken over by a card'); toggle(G.hand.cards[1])
+    grant(); input('key','F10'); late('stopped')
+    grant(); n=breaks('with a grant',true); assert(broken.step=='已停止' and not guide.plan()); late('broken grant')
+    wait('restarted',connected,60); onward(n); advised(); untouched(before,spent,'after the restart'); assert(not step.status)
+    local turns=round.hands_left+round.discards_left
+    input('key','F9'); wait('dispatched',function() return byStep==1 end); n=breaks('after the click',true)
+    wait('restarted',connected,60); onward(n); advised(); frames(60)
+    assert(submitted==spent+1 and byStep==1 and not step.pending and round.hands_left+round.discards_left==turns-1)
+    shot('recovered')
 end
 
 local function hang(asking)
@@ -513,7 +545,33 @@ end
 function cases.HangPage() hang(false) end
 function cases.HangAsk() hang(true) end
 
--- Stakes the package does not take, and tables that are never asked about. The player plays on alone.
+-- One package advises on every stake. What it was not trained on is called experimental, once, wherever advice is shown.
+function cases.Stakes()
+    for stake=1,8 do
+        run(stake); wait('connected',connected,95)
+        advised(); assert(not guide.reason and service.experimental==(stake<8))
+        local n=count.page
+        press(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'),function() return G.GAME.round==1 end)
+        onward(n); advised()
+        local plan=guide.plan()
+        note('stake',stake,plan and plan.label or guide.manual and guide.manual.label,guide.elapsed)
+        assert((plan or guide.manual) and newest().op=='ask' and sent[#sent-1].visible.stake==stake)
+        local name='stake'..stake
+        local function look(suffix,view) badge.look(name..suffix,view,stake<8 and 1 or 0); shot(name..suffix) end
+        look('','compact')
+        input('key','F1'); look('-full','full'); input('key','F1')
+        input('key','F2'); look('-hidden','hidden')
+        resize(1024,768); look('-narrow-hidden','hidden'); input('key','F2'); look('-narrow','compact')
+        resize(640,360); look('-small','compact'); resize(960,540)
+        n=count.page
+        if plan then byKey() else byWords() end
+        onward(n); advised(); assert(not guide.reason)
+        G.FUNCS.go_to_menu(); menu()
+    end
+    assert(byStep>0); badge.check()
+end
+
+-- Tables that are never asked about. The player plays on alone.
 local function alone()
     press(G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'),function() return G.GAME.round==1 end)
     wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and G.hand.cards[1] and calm() end); frames(20)
@@ -523,15 +581,6 @@ local function alone()
     wait('played',calm); frames(20)
     input('key','F9'); frames(10)
     assert(byStep==0 and not guide.plan())
-end
-function cases.Other()
-    for _,stake in ipairs({1,7}) do
-        run(stake); frames(10)
-        assert(guide.status=='当前推理包不支持此难度' and not service.state)
-        shot('stake'..stake); alone()
-        assert(#sent==0 and not service.state)
-        G.FUNCS.go_to_menu(); menu()
-    end
 end
 function cases.Challenge()
     run(1,nil,G.CHALLENGES[1]); alone()
@@ -583,7 +632,7 @@ end
 local function rich(g) g.dollars=60; level_up_hand(nil,'High Card',true,199) end
 local function spot() local n=button(G.booster_pack,'skip_booster'); if n then local x,y=center(n); return math.floor(x),math.floor(y) end end
 
--- The hand is empty and every card left needs one. The build takes this for the end of the run.
+-- The hand is empty and every card left needs one. The package takes this for the end of the run.
 function cases.Empty()
     run(8,function(g)
         rich(g); G.hand:change_size(-3)
@@ -615,7 +664,7 @@ function cases.Empty()
     assert(G.STATE==G.STATES.SHOP); advised(); assert(guide.plan() or guide.manual); shot('back')
 end
 
--- The real build makes room for a better joker: one sale, then the new table.
+-- The real package makes room for a better joker: one sale, then the new table.
 function cases.Sale()
     run(8,function(g) rich(g); for _,k in ipairs({'j_joker','j_jolly','j_zany','j_crazy','j_droll'}) do add_joker(k,nil,true) end end)
     wait('connected',connected,95); assert(speed.request(4))
@@ -637,7 +686,7 @@ function cases.Sale()
         if plan then byKey() else byWords() end
         onward(n)
     end
-    error('the build never sold to make room')
+    error('the package never sold to make room')
 end
 
 -- Right after a consumable the skip button works before it can be seen.
@@ -768,7 +817,7 @@ function cases.Move()
     assert(sent[#sent-1].command=='move_joker 2 1' and G.jokers.cards[1]==c and G.jokers.cards[2]==b)
 end
 
--- One grant and one turn by hand with the real build, on either platform.
+-- One grant and one turn by hand with the real package, on either platform.
 function cases.Step()
     run(8); wait('connected',connected,95)
     local plan=advised(); shot('advised'); note('elapsed',guide.elapsed)

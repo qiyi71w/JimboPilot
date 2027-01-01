@@ -145,7 +145,9 @@ end
 
 -- `stake` is the difficulty of an ordinary run with the assistant on, else nil or false.
 function service.update(stake)
-    unsupported = stake and not record.stakes[stake]
+    local standing = stake and record.stakes[stake]
+    unsupported = stake and not standing
+    service.experimental = standing == 'experimental'
     -- A few lines at a time, so that no flood of them holds up the frame.
     for _=1,8 do
         if not handle then break end

@@ -101,10 +101,12 @@ local function replay(picks)
     for i, row in ipairs(pages) do
         run[i] = register(row, i, row[2], 'null')
         size = math.max(size, #run[i])
+        answers:write('{"n":', i, ',"counts":', run[i])
         if row[4] then
             row.action = ask(row, i)
-            answers:write('{"id":', row[4], ',"action":', row.action, '}\n')
+            answers:write(',"id":', row[4], ',"action":', row.action)
         end
+        answers:write('}\n')
     end
     answers:close()
     print('largest counts: '..size..' bytes; longest frame: '..math.floor(slowest*1e4)/10 ..' ms')
@@ -141,7 +143,7 @@ local function replay(picks)
         assert(m.event == 'page-error' and m.code == code and m.n == n, code..': '..line)
     end
     local kept = run[1]
-    refused('counts', 1, 'null', (kept:gsub('"version":"[^"]*"', '"version":"other"')))
+    refused('counts', 1, 'null', (kept:gsub('"v":1', '"v":2')))
     refused('counts', 1, 'null', '{}')
     refused('counts', 1, 'null', (kept:gsub('"missed":0', '"missed":-1')))
     refused('invalid', 1, after[2], kept)
@@ -152,7 +154,7 @@ local function replay(picks)
     register(row, 1, 'null', 'null')
     refused('turned', 1, 'null', 'null', '[{"slot":0,"card":{}}]')
     refused('page', 1, 'null', 'null', nil, '{}')
-    refused('page', 1, 'null', 'null', nil, (row[3]:gsub('"stake":8', '"stake":1')))
+    refused('page', 1, 'null', 'null', nil, (row[3]:gsub('"stake":8', '"stake":9')))
     register(row, 1, 'null', 'null')
     assert(service.send(('{"v":1,"op":"ask","game":"%s","point":"x","id":%d,"page":2,"targets":%s,"previous":null,"ready":true,"think":false}')
         :format(row[1], id+1, row[5])))
@@ -178,6 +180,32 @@ local function replay(picks)
 end
 function cases.replay() replay() end
 function cases.resume() replay(detail) end
+
+-- The bridge says hello by itself, and again to the process that follows one that was told to quit.
+function cases.messages()
+    local inbox, poll = {}, pipe.poll
+    function pipe.poll(handle)
+        local line, ending = poll(handle)
+        if line then inbox[#inbox+1] = line end
+        return line, ending
+    end
+    local answers, cut = assert(io.open('answers.jsonl', 'wb')), {}
+    for row in io.lines('messages.tsv') do
+        local op, text = row:match('^([^\t]*)\t(.*)$')
+        if op == 'expect' then
+            local line, m
+            repeat
+                wait(function() return inbox[1] end, 90)
+                line = table.remove(inbox, 1)
+                m = JSON.decode(line)
+            -- How far a question came before it was cut short differs from time to time.
+            until m.event == text or not cut[m.id] or m.event ~= 'thinking' and m.event ~= 'update'
+            answers:write(line, '\n')
+        elseif op == 'cut' then cut[tonumber(text)] = true
+        elseif op ~= 'hello' then assert(service.send(text)) end
+    end
+    answers:close()
+end
 
 function cases.missing()
     frame(); same(service.text(), '未找到推理包')
@@ -240,6 +268,7 @@ function cases.failing()
 end
 
 function cases.scope()
+    record.stakes[5] = nil
     for _=1,20 do frame(false) end
     same(starts(), 0)
     for _=1,20 do frame(5) end

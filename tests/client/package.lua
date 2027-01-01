@@ -114,13 +114,8 @@ end
 
 local cases={}
 local function reuse()
+    assert(not service.state and #processes()==0)
     run(1)
-    note('white',service.text())
-    assert(service.text()=='当前推理包不支持此难度' and not service.state and #processes()==0)
-    shot('stake')
-    G.FUNCS.go_to_menu(); menu()
-    assert(not service.state)
-    run(8)
     assert(service.state)
     measure()
     if not connected() then shot('starting') end

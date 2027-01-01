@@ -48,7 +48,7 @@ def check(pages):
             else:
                 card = None
         marks = marks or judge['ante'] != ante or not any(row['marked'] for row in judge['rows'])
-        played = {tuple(look): row for look, row in counts['played']}
+        played = {tuple(row[:6]): row[6:] for row in counts.get('played', ())}
         there = {tuple(row['look']) for row in judge['rows']}
         for look, (_, least, most, _) in played.items():
             if look not in there and least > 0:
@@ -71,10 +71,10 @@ def check(pages):
             elif counts['missed'] % turn != missed(judge):
                 known = counts['missed'] % turn != (missed(judge) - base) % turn
                 (bad if known else short).append((n, 'missed', counts['missed'], missed(judge)))
-        packed = packed or told['state'].endswith('_PACK') or counts['choices'] is not None
-        if counts['choices'] != judge['pack_choices'] and (counts['choices'] is not None or
-                                                           packed and not told['state'].endswith('_PACK')):
-            bad.append((n, 'choices', counts['choices'], judge['pack_choices']))
+        choices = counts.get('choices')
+        packed = packed or told['state'].endswith('_PACK') or choices is not None
+        if choices != judge['pack_choices'] and (choices is not None or packed and not told['state'].endswith('_PACK')):
+            bad.append((n, 'choices', choices, judge['pack_choices']))
     return bad, sorted({x[0] for x in short})
 
 
@@ -93,7 +93,7 @@ def audit(run):
     ops = Counter((e['command'] or 'unknown').split()[0] for e in entries)
     by = Counter(e['by'] for e in entries)
     # After a pack the choices it opened with must still be known.
-    after = sum(1 for n, m in told.items() if answers.get(n) and answers[n]['choices'] and not m['state'].endswith('_PACK'))
+    after = sum(1 for n, m in told.items() if answers.get(n) and answers[n].get('choices') and not m['state'].endswith('_PACK'))
     loyal = [(judge[n]['loyalty']['shown'], counts['missed']) for n, counts in answers.items() if n in told and judge[n]['loyalty']]
     print(f'{Path(run).name}: pages {len(told)}, answered {len(answers)}, refused {len(refused)}, outside of the truth {len(bad)}, '
           f'below it after an empty start {len(short)} pages {short}')

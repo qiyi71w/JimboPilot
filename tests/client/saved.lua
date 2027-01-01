@@ -237,8 +237,9 @@ function cases.Broken()
     check('two lines',function(_,k) k.counts=k.counts:gsub(',',',\n',1) end,{reason='start'})
     check('half the counts',function(_,k) k.counts=k.counts:sub(1,-9) end,{reason='start'})
     check('no counts',function(_,k) k.counts=7 end,{reason='start'})
-    check('other version',function(_,k) local n; k.counts,n=k.counts:gsub('p4a8%-dev1/1','p4a8-dev1/2'); assert(n==1) end,{reason='refused'})
-    check('other fields',function(_,k) local n; k.counts,n=k.counts:gsub('"missed": ?0','"missed":-1'); assert(n==1) end,{reason='refused'})
+    check('other version',function(_,k) local n; k.counts,n=k.counts:gsub('"v":1','"v":2'); assert(n==1) end,{reason='refused'})
+    check('other fields',function(_,k) local n; k.counts,n=k.counts:gsub('"missed":0','"missed":0,"late":0'); assert(n==1) end,{reason='refused'})
+    check('less than none',function(_,k) local n; k.counts,n=k.counts:gsub('"missed":0','"missed":-1'); assert(n==1) end,{reason='refused'})
     check('no such command',function(_,k) k.command='dance 3' end,{reason='refused',after=function()
         assert(record.page.previous==nil); hands.did('play 2',hands.play,2)
     end})
@@ -303,45 +304,100 @@ function cases.OffPack()
     kit.advised()
 end
 
--- Counts that are well formed but cannot be. The package takes them and ends over them, here when the next hand is
--- played. They are handed to one new process and no more; then it goes on without them.
+-- Counts that are well formed but cannot be: a card still in the hand was played this round. The package refuses them
+-- at once. They are handed over one time, out of a saved run or to a new process, and nothing ends over them.
 function cases.Poison()
     hands.begin()
     hands.did('select',hands.selectBlind)
-    toMenu()
-    local saved=STR_UNPACK(get_compressed(path()))
-    local name=saved.GAME.jimbopilot
-    -- As many of this look were played this round as there are, and the saved command is the hand that plays it again.
-    local look
-    local p=goOn(STR_PACK(saved)); p=told(p)
-    local card=G.hand.cards[1]
-    look=('["%s",%d,"%s","","",0]'):format(card.config.center.key,card.base.id,card.base.suit)
+    local function played()
+        local card=G.hand.cards[1]
+        return ('"played":[["%s",%d,"%s","","",0,1,1,1,1]]'):format(card.config.center.key,card.base.id,card.base.suit)
+    end
+    local wrong=played()
     hands.did('play 1',hands.play,1)
     toMenu()
-    saved=STR_UNPACK(get_compressed(path()))
-    local k,n=saved.JimboPilot,nil
-    assert(k.command=='play 1')
-    k.counts,n=k.counts:gsub('"played": ?%[%]','"played":[['..look..',[1,1,1,1]]]'); assert(n==1,k.counts)
+    local saved=STR_UNPACK(get_compressed(path()))
+    local name,k=saved.GAME.jimbopilot,saved.JimboPilot
+    assert(k.command=='play 1' and not k.counts:find('"played"',1,true))
+    k.counts=k.counts:sub(1,-2)..','..wrong..'}'
     compress_and_save(path(),saved)
+    local faults,refusals=0,0
+    service.onFault(function(reason) faults=faults+1; note('fault',reason,step.status) end)
+    local decode=JSON.decode
+    function JSON.decode(text)
+        local m=decode(text)
+        if type(m)=='table' and m.event=='page-error' and m.code=='counts' then refusals=refusals+1 end
+        return m
+    end
+    -- Goes on from the page before with those counts once, then without any.
+    local function once(label,first,counts,p)
+        local times=0
+        assert(counts)
+        for i=first+1,#sent do
+            note('told',label,sent[i].n,sent[i].base,sent[i].command,sent[i].counts)
+            if sent[i].counts==counts then times=times+1 end
+        end
+        note('poison',label,p.reason,faults,refusals,times)
+        assert(times==1 and p.reason=='refused' and not p.command and sent[#sent].counts=='null' and G.GAME.jimbopilot==name)
+        assert(service.state=='ready' and not service.stopped)
+        kit.advised()
+    end
+    local first=#sent
+    local p=told(goOn(get_compressed(path())))
+    once('saved',first,k.counts,p); assert(faults==0 and refusals==1)
+    hands.did('play 2',hands.play,2)
+    -- The same from memory. The only process that ends is the one ended here.
+    local good=record.page
+    local counts,n=good.counts:gsub('"played":%[%[.-%]%]',played()); assert(n==1,good.counts)
+    good.counts,first=counts,#sent
+    kit.kill(); wait('ended',function() return service.state~='ready' end,20)
+    p=told(good)
+    once('memory',first,counts,p); assert(faults==1 and refusals==2)
+    hands.did('discard 2',hands.discard,2); frames(60); assert(faults==1 and refusals==2)
+end
+
+-- Counts over which a process ends. They are handed over one time and no more; then it goes on without them. The
+-- package says only what stands here.
+function cases.Fatal()
     local faults=0
     service.onFault(function(reason) faults=faults+1; note('fault',reason,step.status) end)
-    local first=#sent
-    p=told(goOn(get_compressed(path())))
-    note('poison',p.reason,faults,#sent-first,service.stopped)
-    for i=first+1,#sent do note('told',sent[i].n,sent[i].base,sent[i].command,#sent[i].counts) end
-    assert(faults==1 and not service.stopped and p.reason=='restart' and sent[#sent].counts=='null' and G.GAME.jimbopilot==name)
-    kit.advised(); hands.did('play 2',hands.play,2); assert(faults==1)
-    -- The same from memory: the process dies over what follows counts that were good enough to be told.
-    local good=record.page
-    good.counts=good.counts:gsub('"played": ?%[.-%]%]%]','"played":[['..('["%s",%d,"%s","","",0]'):format(G.hand.cards[1].config.center.key,
-        G.hand.cards[1].base.id,G.hand.cards[1].base.suit)..',[1,1,1,1]]]')
-    kit.kill(); wait('ended',function() return service.state~='ready' end,20)
-    p=told(good); assert(faults==2 and not p.reason and not p.command); kit.advised()
-    -- The third end within ten minutes: the player has to ask for another.
-    hands.play(1); wait('stopped',function() return service.stopped end,60); frames(5); input('key','F4')
-    p=told(record.page)
-    note('poison',p.reason,faults,service.stopped)
-    assert(faults==3 and p.reason=='restart' and sent[#sent].counts=='null'); kit.advised(); hands.did('discard 2',hands.discard,2)
+    kit.driven()
+    -- Takes the page and gives advice on it, so that choosing cards asks for nothing more.
+    local function served(n)
+        local p=kit.pageSent(n); kit.accept(p)
+        local a=kit.askSent(p)
+        kit.advice(a,{inHand() and {op='play',cards={kit.ref(a,'hand',1)}} or {op='select'}}); kit.advised()
+        return kit.count.page
+    end
+    -- The process ends. Returns all that the next one is told of the table as it stands.
+    local function ends(label)
+        local before,first,n=faults,#sent,kit.count.page
+        kit.line('exit'); wait('ended '..label,function() return faults>before end)
+        -- The third end within ten minutes: the player has to ask for another.
+        if service.stopped then frames(5); input('key','F4') end
+        wait('connected again',kit.connected,60); kit.pageSent(n); frames(20)
+        for i=first+1,#sent do note('told',label,sent[i].n,sent[i].base,sent[i].command,sent[i].counts,record.page.reason) end
+        assert(faults==before+1 and #sent==first+1,'told more than once')
+        return sent[#sent]
+    end
+    local function without(m) assert(m.counts=='null' and not m.command and record.page.reason=='restart','those counts came back') end
+    local n=served(0); hands.selectBlind()
+    n=served(n); hands.play(1)
+    served(n)
+    local name=G.GAME.jimbopilot
+    toMenu(); n=kit.count.page; goOn(get_compressed(path())); kit.pageSent(n)
+    local base,now=sent[#sent-1],sent[#sent]
+    assert(base.base and base.counts~='null' and now.command=='play 1' and now.game==name)
+    -- It ends over the command that follows the saved counts.
+    without(ends('after a saved run')); assert(faults==1 and G.GAME.jimbopilot==name)
+    n=served(n)
+    -- At rest the next process gets the counts of this table. It ends over the next command, and they are gone.
+    local counts=assert(record.page.counts)
+    local m=ends('at rest'); assert(m.counts==counts and not m.command and not record.page.reason)
+    n=served(n); hands.play(1); m=kit.pageSent(n); assert(m.command=='play 1')
+    without(ends('after a restart')); assert(faults==3)
+    n=served(n); hands.discard(1); m=kit.pageSent(n); assert(m.command=='discard 1' and not record.page.reason)
+    served(n); assert(faults==3)
 end
 
 -- A page that is refused while its advice still stands. The package says only what stands here.
