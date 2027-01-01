@@ -226,7 +226,7 @@ local function counted(n, counts)
     if not p or p.counts then return end
     -- Without a command these are the counts of the page before.
     p.tried = not p.command and p.before and p.before.tried
-    p.counts, p.before = counts, nil
+    p.counts, p.before, p.loaded = counts, nil, nil
 end
 
 -- The package holds no page any more. One that went on from earlier counts is registered anew without them, and

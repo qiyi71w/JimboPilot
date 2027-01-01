@@ -457,7 +457,8 @@ local function known()
     return p, since
 end
 
--- Nothing can go on from this page. A command that came out of a saved run goes with it: nobody can vouch for it.
+-- Nothing can go on from this page. A command that came out of a saved run goes with it: nobody can vouch for it
+-- until the package has counted it.
 function record.refused(p)
     p.before, p.counts = nil, nil
     if p.loaded then p.previous = nil end
@@ -488,19 +489,24 @@ end
 function record.kept()
     accepted()
     local p, since = known()
-    -- The game opens a pack once more when it goes on with a run that was saved at that click.
-    if G.action then since[#since+1] = pressed or {lost=true} end
+    -- The game saves in the middle of this click, before it counts as accepted, and opens the pack once more when it
+    -- goes on with that run. Like all that is done while the assistant is off, it then leads to empty counts.
+    if G.action then
+        if not JimboPilot.guidance.enabled then return end
+        since[#since+1] = pressed or {lost=true}
+    end
     local one = since[1]
     if not p or closed or since[2] or one and one.lost or held and reordered(held.before,held.area.cards) then return end
     return p, one
 end
 
--- A run begins, or goes on after page `text` with its `counts` and the `command` accepted since.
+-- A run begins, or goes on after page `text` with its `counts` and the `command` accepted since. Without a command
+-- the first page has to be the `saved` one.
 function record.begin(text, counts, command)
     reset()
     if not text then return end
     pages = pages+1
-    record.page = {n=pages,text=text,counts=counts,turned={},rows=standing(),loaded=true}
+    record.page = {n=pages,text=text,counts=counts,turned={},rows=standing(),saved=true}
     record.commands[1] = command
 end
 
@@ -530,11 +536,13 @@ function record.read(phase)
     elseif off then p.reason = 'closed'
     elseif commands[2] then p.reason = 'hurried'
     elseif one and one.lost or not one and not (same(before.rows.hand,p.rows.hand) and same(before.rows.jokers,p.rows.jokers))
-        or not one and before.loaded and before.text ~= p.text then
+        or not one and before.saved and before.text ~= p.text then
         p.reason = 'unknown'
     else
-        p.after, p.before = before.n, before
-        if one then p.command, p.turned, p.loaded = one.command, one.turned, one.loaded end
+        p.after, p.before, before.saved = before.n, before, nil
+        -- Whether `previous` is known from a saved run only.
+        p.loaded = (one or before).loaded
+        if one then p.command, p.turned = one.command, one.turned end
     end
     record.page = p
     return view
