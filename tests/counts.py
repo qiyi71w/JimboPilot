@@ -35,10 +35,12 @@ def check(pages):
     """
     bad, short = [], []
     marks = loyal = False
+    ante = None
     for n, told, counts, judge in pages:
         if told['command'] is None and told['counts'] is None:
             marks = loyal = False
-        marks = marks or not any(row['marked'] for row in judge['rows'])
+            ante = judge['ante']
+        marks = marks or judge['ante'] != ante or not any(row['marked'] for row in judge['rows'])
         loyal = loyal or missed(judge) == 0
         played = {tuple(look): row for look, row in counts['played']}
         for row in judge['rows']:
