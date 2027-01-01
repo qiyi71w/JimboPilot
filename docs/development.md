@@ -8,7 +8,7 @@
 
 ## 手动建议边界
 
-`JimboPilot.guidance.setSource(provider, status)` 接受一个本地函数 `provider(view, reply)`，传 `nil` 断开。正常启动时来源是推理包，即 `setSource(JimboPilot.advice.request, JimboPilot.service.text)`；换成别的来源后，推理包的故障和答复不影响它。`status` 可以省略。它在来源不能接受询问时返回原因和下一步，面板照此显示，其余时候返回 `nil`。`guidance.withdraw(provider)` 只在该来源仍在使用时作废它的建议和授权。`provider` 应当立即返回；可以保留 `reply`，稍后在游戏线程内交回结果。`view` 是一张 `visible-v2` 公开页面，见[公开页面](#公开页面)。
+`JimboPilot.guidance.setSource(provider, status, followed)` 接受一个本地函数 `provider(view, reply)`，传 `nil` 断开。正常启动时来源是推理包，即 `setSource(JimboPilot.advice.request, JimboPilot.service.text, JimboPilot.advice.follow)`；换成别的来源后，推理包的故障和答复不影响它。`status` 可以省略。它在来源不能接受询问时返回原因和下一步，面板照此显示，其余时候返回 `nil`。`followed` 也可以省略，它在建议仍然有效、但页面因移牌而更新时调用，不要求新的答复。`guidance.withdraw(provider)` 只在该来源仍在使用时作废它的建议和授权。`provider` 应当立即返回；可以保留 `reply`，稍后在游戏线程内交回结果。`view` 是一张 `visible-v2` 公开页面，见[公开页面](#公开页面)。
 
 每次调用的 `reply` 只对应这一次请求。结果的 `protocol=1` 标识客户端动作格式，与页面版本独立；`revision` 为从 1 开始递增的正整数。收到答复后，只改变选牌不会再次请求。`action` 省略表示暂无建议。另有两种结果没有 `action`：
 
@@ -161,6 +161,27 @@ run --build "$PACKAGE" A-Words-24 A-Move-24 A-Pass-24
 - Refuse 逐一给出登记和询问的错误、没有动作的结束和无法识别的动作。每次核对提示、零提交，以及改变选牌后不再询问。Order 给出顺序颠倒、重复、不属于当前局面和玩家操作之后才到的答复，还在授权后撤回建议。
 - Break 分别在授权后、登记中、询问中和提交后断流。HangPage、HangAsk 实际等满 20 秒，期间按 F10；HangPage 中玩家继续操作，期限不变。
 - Words 检查只有文字的建议、先卖后买和各种面板尺寸，Move 检查单纯的重排，Pass 检查跳过按钮停稳前没有指引。
+
+## 动作记录与公开计数
+
+```sh
+run --build "$PACKAGE" --limit 9000 H-Game-24
+run --build "$PACKAGE" H-Each-24 H-House-24 H-Midas-24 H-Vampire-24 H-Dna-24 H-Psychic-24 H-Heart-24 H-Off-24
+run --build "$PACKAGE" H-Player-24 H-Step-24 H-Hurry-24
+python3 tests/counts.py "$RUNS/$GAME_RUN" "$RUNS/$EACH_RUN"
+python3 tests/counts.py --same "$RUNS/$PLAYER_RUN" "$RUNS/$STEP_RUN"
+```
+
+`H` 使用 `tests/client/advice.lua` 和 `tests/client/record.lua`。玩家的动作都来自窗口输入；定向用例的起始牌面、卡包内容和中途添加的牌由驱动准备。`evidence/` 下的 `record.jsonl` 是动作记录，`wire.jsonl` 是与推理包往来的消息，`judge.jsonl` 是从游戏内部读出的真值。真值只供离线核对，不进入页面，也不发给推理包。
+
+- `Game`：玩家打完一局，大多照建议操作，中间穿插拖牌、理牌、调整消耗牌、连续购买和选牌后取消。
+- `Each`：玩家把每种命令至少做一次。
+- `House`：背面的牌被打出、弃掉、使用消耗牌，包括符印和占卜。`Midas`、`Vampire`、`Dna` 核对改变或复制已打出的牌的小丑牌。
+- `Psychic`、`Heart`：积分卡遇到不允许的牌型，或被停用。
+- `Off`：中途加入、关闭再开启、继续存档。
+- `Player`、`Step`：同一组动作分别由玩家和单步完成。`Hurry`：移牌、连续操作和页面被拒绝时怎样登记。
+
+`counts.py` 列出见过和没见过的命令、从空计数开始的位置与原因，核对每页的真值是否落在推理包返回的范围内。底注中途从空计数开始后，推理包不知道之前打出过的牌，到下一底注前给出的张数可能低于真值，这些页在 `below it after an empty start` 下逐页列出，不算通过范围核对。`--same` 要求两次运行的记录除执行者和时刻外完全相同。
 
 ## 公开页面实机检查
 
