@@ -110,13 +110,19 @@ local function instrument(item,executor)
         assert(inside and speed.ready() and love.window.hasFocus())
         gate.sends=gate.sends+1
         snapshot('dispatch',inside,(plan.cancel or plan.pick or plan.node).ID)
-        local receipt=send(state,plan)
-        if gate.usage then
-            G.GAME.consumeable_usage=gate.usage
-            gate.usage=nil
-            note('counter visible again',usage())
+        return send(state,plan)
+    end
+    if suite=='U' then
+        -- Withhold one observation only while the record looks for it, as
+        -- soon as the game returns. Preserve the native counter table.
+        local consume=Card.use_consumeable
+        function Card:use_consumeable(...)
+            local result=consume(self,...)
+            gate.usage=G.GAME.consumeable_usage
+            G.GAME.consumeable_usage={}
+            note('counter unavailable')
+            return result
         end
-        return receipt
     end
     function G.FUNCS.use_card(node,...)
         snapshot('native in',inside or 'window',node.ID,node.config.ref_table.ID,ids(G.hand.highlighted))
@@ -124,16 +130,14 @@ local function instrument(item,executor)
         assert(#G.hand.highlighted==#slots)
         for _,i in ipairs(slots) do assert(gate.original[i].highlighted) end
         local result=native(node,...)
+        if gate.usage then
+            G.GAME.consumeable_usage=gate.usage
+            gate.usage=nil
+            note('counter visible again',usage())
+        end
         snapshot('native out',G.CONTROLLER.locks.use)
         assert(item.area~=G.consumeables and usage()==1 and G.CONTROLLER.locks.use)
         gate.accepted=gate.accepted+1
-        if suite=='U' then
-            -- Withhold one observation only at the synchronous receipt check.
-            -- Preserve the native counter table and restore it before update.
-            gate.usage=G.GAME.consumeable_usage
-            G.GAME.consumeable_usage={}
-            note('counter unavailable')
-        end
         if gate.after then gate.after=nil; note('inject after'); step.stop() end
         return result
     end

@@ -37,15 +37,30 @@ local function edge(node)
     local _,y=g.transformPoint(node.VT.w/2,node.VT.h*.9)
     g.pop(); g.pop(); return y
 end
+-- Cards lie over one another from the right. Aim at the middle of what shows.
+local function exposed(node,x)
+    local nextCard=node.area and node.area.cards and node.area.cards[(node.rank or 0)+1]
+    if not nextCard or node.area.cards[node.rank]~=node then return x end
+    local g=love.graphics
+    g.push(); g.origin(); node:translate_container(); prep_draw(node,1)
+    local left=g.transformPoint(0,node.VT.h/2)
+    g.pop(); g.pop()
+    local gap=center(nextCard)-x
+    return gap>0 and gap<2*(x-left) and left+gap/2 or x
+end
 local function input(action,target,to,low)
     local event={choice=action,action=action,x=0,y=0,step=true,hold=.06}
     if action=='key' then event.choice=target
-    elseif type(target)=='table' then event.x,event.y=center(target)
+    elseif type(target)=='table' then
+        event.x,event.y=center(target)
+        event.x=exposed(target,event.x)
     else event.x,event.y=target,to end
     if low then event.y=edge(target) end
+    if action=='taps' then event.points={{event.x,event.y}} end
     if action=='drag' then
         local g=love.graphics
         event.toX,event.toY=center(to)
+        event.toX=event.toX+event.x-center(target)
         event.toX=event.toX+(event.toX>event.x and 1 or -1)*g.getWidth()*(to.rank==#to.area.cards and .05 or .022)
     end
     clicks=clicks+1
@@ -147,7 +162,8 @@ local function onward(n)
     wait('next page',function() return count.page>n or over() end,60)
 end
 
--- The window as the player's hands. A raised card carries its button along.
+-- The window as the player's hands. A raised card carries its button along. A long game is played with `quick` taps.
+local quick
 local function still(node)
     local x,y,same=0,0,0
     for _=1,60 do
@@ -161,11 +177,13 @@ local function press(node,test,low)
     for _=1,2 do
         still(node)
         if test() then return end
-        input('click',node,nil,low)
+        input(quick and 'taps' or 'click',node,nil,low)
         local t=now()
         while now()-t<3 do if test() then return end; coroutine.yield() end
     end
-    error('the click changed nothing: '..tostring(node.config and node.config.button or node.ID))
+    local hit=G.CONTROLLER.hovering.target
+    shot('missed')
+    error('the click changed nothing: '..tostring(node.config and node.config.button or node.ID)..', but hit '..tostring(hit and hit.ID))
 end
 local function toggle(card)
     local was=not not card.highlighted
@@ -188,7 +206,7 @@ end
 local function drag(card,to)
     local area=card.area
     for _=1,3 do
-        input('drag',card,area.cards[to]); wait('dropped',function() return not G.CONTROLLER.dragging.target end); frames(6)
+        still(card); input('drag',card,area.cards[to]); wait('dropped',function() return not G.CONTROLLER.dragging.target end); frames(6)
         if area.cards[to]==card then return end
     end
     error('the card did not reach its place')
@@ -801,6 +819,17 @@ function cases.Walk()
     table.sort(lines)
     save('coverage',table.concat(lines,'\n')..'\n'..(over() and 'over' or 'stopped')..' ante '..G.GAME.round_resets.ante..'\n')
     note('covered',covered(),count.page,count.ask)
+end
+
+-- Route H plays by itself and looks at what the record makes of it.
+if os.getenv('PROBE_ROUTE')=='H' then
+    assert(loadfile(os.getenv('HOME')..'/probe/record.lua'))(cases,{note=note,save=save,wait=wait,frames=frames,shot=shot,
+        input=input,send=function(event) clicks=clicks+1; send(clicks,event) end,center=center,still=still,press=press,toggle=toggle,
+        button=button,anywhere=anywhere,drag=drag,byHand=byHand,byKey=byKey,byWords=byWords,answered=answered,
+        advised=advised,over=over,onward=onward,run=run,menu=menu,connected=connected,shelf=shelf,rich=rich,
+        driven=driven,asked=asked,advice=advice,line=line,pageSent=pageSent,askSent=askSent,say=say,ref=ref,
+        count=count,limit=limit,began=began,last=function() return last end,newest=newest,
+        quick=function(on) quick=on end,hold=function(on) holding=on end,held=function() return held end})
 end
 
 local co=coroutine.create(function()

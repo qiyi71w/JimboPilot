@@ -14,6 +14,10 @@ def step(event):
         return [('focus', 'root'), ('sleep', .8), ('focus', 'window')]
     if action == 'key':
         return hold(event['choice'], event['hold'])
+    if action == 'taps':
+        # As fast as a slow client takes them. A press goes to what the frame before found under the cursor, and a press
+        # and its release within one frame would be lost.
+        return [s for x, y in event['points'] for s in (('move', x, y), ('sleep', .25), ('down', 1), ('sleep', .14), ('up', 1), ('sleep', .04))]
     out = [('move', event['x'], event['y']), ('sleep', .3)]
     if action == 'hover':
         return out
