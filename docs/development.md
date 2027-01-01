@@ -63,14 +63,11 @@ python3 pipe/build.py --target-dir "$BUILD"
 
 `BUILD` 指向仓库外的目录。脚本把 `libjimbopilot_pipe.so` 或 `jimbopilot_pipe.dll` 放进 `JimboPilot/bin/`，这个目录不提交。从 WSL 构建 Windows 版时，用 Windows 的 `python.exe` 运行同一脚本，用 `--cargo` 指定 `cargo.exe`，两个路径都写成 Windows 形式。隔离客户端会连同 `bin/` 一起复制模组，所以先构建再测试。
 
-## 开发用推理包
+## 推理包与假包
 
-`tests/packages/` 有两个只用于测试的包，都以 `p4a8-dev1-counts` 的身份安装，不随模组发布：
+测试用正式推理包，异常情形用假包 `tests/packages/fake.py`。假包按 `script.json` 应答，用来制造没有握手、半行、超长行、突然退出、字段不符和迟到消息。`driven` 握手后把收到的消息写进 `heard`，再逐行转发测试驱动追加到 `say` 的内容，遇到 `exit` 就退出。它借用正式包的清单和解释器，不随模组发布。
 
-- `adapter.py` 在现有推理构建外面实现 `counts-v1` 消息，计数直接调用构建自带的代码。
-- `fake.py` 按 `script.json` 应答，用来制造没有握手、半行、超长行、突然退出、字段不符和迟到消息。`driven` 握手后把收到的消息写进 `heard`，再逐行转发测试驱动追加到 `say` 的内容，遇到 `exit` 就退出。
-
-`install.py` 把其中一个装进游戏数据目录。构建只以链接方式引用，不会被改写。
+`PACKAGE` 指向本系统的正式包目录，里面有 `manifest.json`。`install.py` 把正式包或假包装进游戏数据目录。正式包只以链接方式引用，不会被改写。
 
 ```sh
 python3 tests/packages/install.py --build "$PACKAGE" --data "$DATA"
@@ -83,14 +80,16 @@ python3 tests/packages/install.py --build "$PACKAGE" --data "$DATA" --script '["
 offline() { part=$1; shift; python3 tests/packages/offline.py "$part" --luajit "$LUAJIT" --json "$CACHE/smods/libs/json/json.lua" --build "$PACKAGE" "$@"; }
 offline replay --samples "$SAMPLES" --run "$RUNS/replay"
 offline resume --samples "$SAMPLES" --run "$RUNS/resume"
+offline messages --samples "$MESSAGES" --run "$RUNS/messages"
 offline faults --run "$RUNS/faults"
 ```
 
-`LUAJIT` 在 Linux 上是客户端的 `libluajit-5.1.so.2`，在 Windows 上是游戏目录的 `lua51.dll`。`SAMPLES` 包含同端构建的 `requests.jsonl` 和 `answers.jsonl`。`--run` 必须是新目录。运行目录里的路径含中文和空格。
+`LUAJIT` 在 Linux 上是客户端的 `libluajit-5.1.so.2`，在 Windows 上是游戏目录的 `lua51.dll`。`SAMPLES` 包含同系统上录下的 `requests.jsonl` 和 `answers.jsonl`。`MESSAGES` 是随推理包交付的消息样例。`--run` 必须是新目录。运行目录里的路径含中文和空格。
 
-- `replay`：全部请求经桥接和适配包执行，动作必须与直接调用构建的结果一致。
-- `resume`：每个页面都用自己的计数重新登记一次，再随机选 12 处结束进程、用保存的计数恢复，后续各页的计数必须逐字节相同。最后检查各种登记错误和新页面对旧询问的取代。
-- `faults`：缺少包或辅助库、清单和握手不符、各种故障、处理顺序、重启上限和手动重试。时钟由脚本拨快，不实际等待 90 秒。
+- `replay`：同一批请求先直接发给推理包，再经桥接发送。每页的计数和每个动作都必须一致，动作还必须与录下的相同。
+- `resume`：先做一遍 `replay`。然后每个页面用自己的计数重新登记一次，再随机选 12 处结束进程、用保存的计数恢复，后续各页的计数必须逐字节相同。最后检查各种登记错误和新页面对旧询问的取代。
+- `messages`：逐条发送样例，核对每条应答。不比较耗时、与系统有关的清单字段，以及被打断的推演进行到第几阶段。
+- `faults`：缺少包或辅助库、难度没有列出、清单和握手不符、各种故障、处理顺序、重启上限和手动重试。时钟由脚本拨快，不实际等待 90 秒。
 
 ## 隔离客户端
 
@@ -120,7 +119,7 @@ winrun() { python3 tests/launch.py --game "$WINGAME" --lovely "$LOVELY" --python
 winrun --build "$WINPACKAGE" P-Step-24
 ```
 
-`WINGAME` 是含 `Balatro.exe` 和配套 DLL 的只读目录，`LOVELY` 是 Lovely 0.9.0 的 Windows 压缩包，`WINPYTHON` 是 Windows `python.exe` 在 WSL 里的路径。`WINRUNS` 必须在 Windows 磁盘上。`WINPACKAGE` 是 Windows 版推理构建，写成 Windows 路径。
+`WINGAME` 是含 `Balatro.exe` 和配套 DLL 的只读目录，`LOVELY` 是 Lovely 0.9.0 的 Windows 压缩包，`WINPYTHON` 是 Windows `python.exe` 在 WSL 里的路径。`WINRUNS` 必须在 Windows 磁盘上。`WINPACKAGE` 是 Windows 版推理包，写成 Windows 路径。
 
 - 每次运行复制一份游戏和加载器，并使用自己的 `APPDATA`、`LOCALAPPDATA`、`USERPROFILE` 和 `TEMP`。存档目录名含中文和空格。
 - 可以同时运行多个客户端，用 `--jobs` 指定数量，或分别启动多个 `launch.py`。每个客户端有自己的目录、档案、桌面和推理进程，结束时只清理自己启动的进程。
@@ -138,7 +137,7 @@ run --build "$PACKAGE" P-Silent-24 P-Half-24 P-Long-24 P-Exit-24 P-Step-24
 
 `P` 使用 `tests/client/package.lua`，两个平台都能运行。先构建管道辅助库。`evidence/processes*.json` 列出游戏的全部子进程，`evidence/left.json` 是游戏结束后仍在运行的进程，`left` 必须为空。
 
-- Live、Kill 用适配包。先进白注局，不应启动进程；再进金注局，等待连接，回主菜单、换局、关闭再开启助手，进程编号不变。Live 正常退出，Kill 由测试工具强制结束游戏。
+- Live、Kill 用正式包。主菜单里不应启动进程；进白注局，等待连接，再回主菜单、换成金注局、关闭再开启助手，进程编号不变。Live 正常退出，Kill 由测试工具强制结束游戏。
 - Quit、Crash 用假包，它还带一个不读输入的子进程，分别正常退出和强制结束。
 - Missing 没有安装包，检查提示后手动选盲。
 - Silent 实际等满 90 秒，Half 只发半行。等待期间授权一次单步再按 F10，然后按 F8 关闭助手。`timing` 的 `key` 行记录按键处理前后的状态，`frames` 行记录帧数和最长一帧。
@@ -149,15 +148,17 @@ run --build "$PACKAGE" P-Silent-24 P-Half-24 P-Long-24 P-Exit-24 P-Step-24
 
 ```sh
 run --build "$PACKAGE" --limit 900 A-Walk-24
-run --build "$PACKAGE" A-Step-24 A-Sale-24 A-Empty-24 A-Other-24 A-Challenge-24 A-Endless-24
+run --build "$PACKAGE" --limit 900 A-Stakes-24
+run --build "$PACKAGE" A-Step-24 A-Sale-24 A-Empty-24 A-Challenge-24 A-Endless-24
 run --build "$PACKAGE" A-Refuse-24 A-Order-24 A-Break-24 A-HangPage-24 A-HangAsk-24
 run --build "$PACKAGE" A-Words-24 A-Move-24 A-Pass-24
 ```
 
 `A` 使用 `tests/client/advice.lua`，两个平台都能运行。`--limit` 是单个客户端的运行上限，默认 250 秒。`timing` 记录收发的消息、每次提交由玩家还是单步发出、授权的撤销和按键前后的状态；`pages.jsonl` 保存发出的页面。
 
-- 前两行用适配包和真实构建，其余用 `driven` 假包。Walk 从首个决策点开始，每种动作轮流用窗口点击和单步执行，次数写入 `coverage`。用 `--seed` 换开局，动作没有出齐时合并几局来看。
-- Step 单步一次，再手动一次。Sale 用五张弱小丑牌换来先卖后买的建议，只应售出一张。Empty 在超级幻灵包里用掉火祭，手牌清空后没有建议，由玩家跳过。Other、Challenge、Endless 检查白注、红注以上的难度、挑战和无尽中不发送消息，手动操作正常。
+- 前三行用正式包，其余用 `driven` 假包。Walk 从首个决策点开始，每种动作轮流用窗口点击和单步执行，次数写入 `coverage`。用 `--seed` 换开局，动作没有出齐时合并几局来看。
+- Step 单步一次，再手动一次。Sale 用五张弱小丑牌换来先卖后买的建议，只应售出一张。Empty 在超级幻灵包里用掉火祭，手牌清空后没有建议，由玩家跳过。Challenge、Endless 检查挑战和无尽中不发送消息，手动操作正常。
+- Stakes 从白注到金注各开一局，核对选盲和第一手都有建议，单步执行一次。对照 `stake*` 截图：金注没有标记，其余难度在精简、完整、隐藏面板和窄窗口中各有一处“实验性”。
 - Refuse 逐一给出登记和询问的错误、没有动作的结束和无法识别的动作。每次核对提示、零提交，以及改变选牌后不再询问。Order 给出顺序颠倒、重复、不属于当前局面和玩家操作之后才到的答复，还在授权后撤回建议。
 - Break 分别在授权后、登记中、询问中和提交后断流。HangPage、HangAsk 实际等满 20 秒，期间按 F10；HangPage 中玩家继续操作，期限不变。
 - Words 检查只有文字的建议、先卖后买和各种面板尺寸，Move 检查单纯的重排，Pass 检查跳过按钮停稳前没有指引。
@@ -217,7 +218,7 @@ run B-V-24 B-L-24
 - G：替换隐藏牌序、种子、内部随机字段和未展示商品，点重新分析，比对完整输入。首包序号 0 应报格式错误，重新分析后序号 1 可用。注入不兼容、非法、逆序和重复结果，临时加锁，改动按钮造成歧义或缺失；最后在格式错误状态手选小盲注。
 - P：打开和关闭菜单，长按 R 同种子重开，选盲、回主菜单、切换两次档案、继续同牌面，遇到解锁提示由窗口点继续。对照 `public-blinds.png` 与请求中的 `blind_states`。旧回包不得影响重新建立的请求。
 - S：起始资金与高牌等级提高。翻面、将背面牌与牌堆中的牌互换点数、揭示、同牌离区重入，手选出牌、收款、刷新商店、离开，检查每次新局面和迟到结果。
-- N 不接来源；U 启用额外规则。C 在 4× 时关闭，再手选盲注；O 复制 C 的游戏设置和独立开关后重启，检查仍关闭并从窗口重新开启。
+- N 没有安装推理包，核对提示后手选盲注；U 启用额外规则。C 在 4× 时关闭，再手选盲注；O 复制 C 的游戏设置和独立开关后重启，检查仍关闭并从窗口重新开启。
 - D：在面板上按下，移到手牌上松开，检查牌桌没有收到释放。手选并弃五张后，在补牌中连续点击 4× 和关闭。为命中短窗口，期间只由客户端采集 `pending.png`。检查同帧按下并松开关闭按钮时 4× 仍待生效，恢复操作后仍为原版 2×，下一次手选牌恰好收到一次释放。
 - V、L 固定两个跳过标签，分别使用第八底注高等级高牌与必须出五张的 Boss 起点。玩家连跳两盲，在唯一选择处等待，亲自选盲、出牌到胜负浮层。
 
@@ -264,7 +265,7 @@ for sample in 1-24 4-24 4-12; do
 done
 ```
 
-- `MP`、`MD` 是窗口手动对照，`AP`、`AD` 是单步。先在无来源时按 F9，再连接隔离建议源。误选第 5 张，目标为第 1、2 张。对比实际选中对象、提交数和补牌后的 `request*.json`。出牌后应剩 3 手、4 弃、16 分，弃牌后应剩 4 手、3 弃、0 分。下一建议不能自行执行。
+- `MP`、`MD` 是窗口手动对照，`AP`、`AD` 是单步。先在没有推理包时按 F9，再连接隔离建议源。误选第 5 张，目标为第 1、2 张。对比实际选中对象、提交数和补牌后的 `request*.json`。出牌后应剩 3 手、4 弃、16 分，弃牌后应剩 4 手、3 弃、0 分。下一建议不能自行执行。
 - `Cuts`、`Gestures` 在首步前、纠错和选牌途中、选齐后用窗口点击、短按、右键、拖动和急停接管。另让 1 秒和 5 秒的旧任务到期。`Draw`、`Score` 在提交后的补牌和计分中操作，检查锁内停止和解锁后的手选。
 - `Guard` 暂时禁用确认，随后摘除节点、切换公开盲注状态、改变余额、使原牌离区后重现、改变选择、关闭助手、延迟建议。`Early` 在纠错前更换确认目标，`Reply` 只在迟到结果交回时替换确认回调。`Pause`、`Menu`、`Exit` 覆盖菜单按下到打开、失焦、原局面与改变选择的对照、暂停中停止、重开和回主菜单。
 - `Race` 在选齐时右键、按 F10 并在同一窗口回调释放旧任务。另用客户端内注入在最后复核后停止，在同目标重新分析、重新授权后唤醒旧任务，并让新授权等待临时锁，最后在游戏写入出牌张数后立即停止。窗口输入与内部注入分开记录。前者不能证明物理按键延迟，后者不能代替窗口按键。
@@ -301,7 +302,7 @@ done
 
 - `Panel`：同帧单步和停止，两种先后都不得派发；再让面板和牌桌按两种顺序接收点击，牌桌各选中一次。`Isolate`：误选、悬停、空白、改速、拖过手牌、面板左右键，最后确认原授权只提交一次。
 - `Mixed`：点手牌后把光标移到可用的出牌按钮，同帧穿插面板点击。正反序与拖动都不能意外出牌。原版每次更新只处理一对左键手势，两个牌桌点击夹面板时保留第一对，下一帧不补点。接管后再点倍率应保留新选择，反过来则恢复原值。`Switch`：同帧连点关闭或开启两次，检查仅明确开启才有新请求。最后保持关闭，用 `B-O` 从隔离设置重启并手动开启。
-- `Interrupt`：无源、执行中和等待未回包时隐藏面板按 F10；在面板关闭、重开及来源断开、恢复后检查旧任务。`Pause`：菜单中 F8 关闭或 F10 停止，比赛信息弹窗中由夹具改变选择，另测菜单和失焦返回后原授权继续。`Reenter` 从主菜单继续，比较两份请求的公开手牌。`Quit` 在授权后退出；`Restart` 以同种子重启，仍需玩家授权。
+- `Interrupt`：没有推理包、执行中和等待未回包时隐藏面板按 F10；在面板关闭、重开及来源断开、恢复后检查旧任务。`Pause`：菜单中 F8 关闭或 F10 停止，比赛信息弹窗中由夹具改变选择，另测菜单和失焦返回后原授权继续。`Reenter` 从主菜单继续，比较两份请求的公开手牌。`Quit` 在授权后退出；`Restart` 以同种子重启，仍需玩家授权。
 - `Button`：零间隔选牌后确认按钮尚不可用，下一帧复核后才提交。`Draw`：补牌中登记另一档，等下一手才生效。重放旧任务不提交，再点单步才可出牌。`Score` 在途失焦后返回，计分中改速。`Cash` 用升级高牌的起点，等收款可用才换档。`Cut` 用 F10，`Take` 用牌桌右键接管（收款场景增加一张小丑牌），只在安全时恢复 2×。核对旧任务到期、资源和下一次手选或收款。
 - `Clock`：观察器设置本次任务到期时间，分别等待 0.5、5 和 0 秒。核对 `due delta` 和独立 250 毫秒截止点的 `deadline`，以单调实秒计算。这是计时夹具，不测推理耗时。
 
