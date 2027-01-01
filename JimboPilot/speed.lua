@@ -11,6 +11,15 @@ end
 
 speed.playing = playing
 
+-- How the run ended, once the game shows it on its own page: 'won' or 'lost'. What the score or the flags of the run
+-- say before that does not count.
+function speed.result()
+    local overlay = G.OVERLAY_MENU
+    if G.STAGE ~= G.STAGES.RUN or not overlay or not overlay:get_UIE_by_ID('jimbo_spot') then return end
+    if G.STATE == G.STATES.GAME_OVER then return 'lost' end
+    if G.GAME.win_notified and overlay:get_UIE_by_ID('you_win_UI') then return 'won' end
+end
+
 function speed.visible()
     return playing() and not (G.SETTINGS.paused or G.OVERLAY_MENU or G.OVERLAY_TUTORIAL or G.screenwipe)
 end

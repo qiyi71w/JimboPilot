@@ -1,6 +1,7 @@
-local speed, guidance, environment, service, scoreboard = ...
+local speed, guidance, environment, service, modes, scoreboard = ...
 local g = love.graphics
-local panel = assert(SMODS.load_file('panel.lua'))(speed,guidance,environment,service,scoreboard)
+local auto = JimboPilot.auto
+local panel = assert(SMODS.load_file('panel.lua'))(speed,guidance,environment,service,modes,scoreboard)
 local base, gold, mint, red = panel.base, panel.gold, panel.mint, panel.red
 local colors = {pick=gold, selected=mint, cancel=red}
 local held = {}
@@ -173,13 +174,14 @@ end
 local draw = love.draw
 function love.draw()
     draw()
-    if not speed.visible() then panel.cancelDrag(); panel.drawAway(); return end
+    if not speed.visible() then panel.cancelDrag(); panel.aside(); return end
     g.push('all')
     g.origin(); g.setShader()
     local plan = guidance.plan()
     if plan and guidance.visible then markers(plan,panel.unit()) end
     panel.draw(plan,held[1])
     g.pop()
+    auto.drawn(plan)
 end
 
 -- The native controller has one left press/release slot per update. In a
@@ -319,6 +321,12 @@ function love.keypressed(k,scan,repeated,...)
     -- suspended grant before the player returns to the table.
     if k=='f8' and guidance.enabled and G.STAGE==G.STAGES.RUN and not G.CONTROLLER.text_input_hook then
         if not repeated then guidance.toggle() end
+        held[k]=true
+        return
+    end
+    -- Under a menu both can only keep full auto from going on.
+    if (k=='f6' or k=='f7' and auto.on()) and guidance.enabled and G.STAGE==G.STAGES.RUN and not G.CONTROLLER.text_input_hook then
+        if not repeated then panel.press(k=='f6' and 'mode' or 'hold') end
         held[k]=true
         return
     end

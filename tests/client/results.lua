@@ -303,12 +303,12 @@ local function remove(n)
     kit.menu(); frames(20)
 end
 function parts.Delete1()
-    local click=kit.local_
+    local click=kit.inPanel
     start(); enter(); lose(); expect('lost','0 1 0 0')
     local seed=results.entries()[1].seed
     start(); enter(); written(); expect('and one being played','0 1 0 1')
     -- The single run, with its seed.
-    input('key','F1'); click(101,302); click(71,168); click(155,170); click(57,170); click(32,265); click(169,168); click(106,202)
+    input('key','F1'); click(124,302); click(71,168); click(155,170); click(57,170); click(32,265); click(169,168); click(106,202)
     frames(3); assert(counted('失败：')==1); click(178,265); click(178,265); frames(3); assert(counted(seed)==1); shot('detail')
     local list=listed()
     profile(2); start(); frames(3); local s=words(); assert(not s:find(seed,1,true) and not s:find('失败',1,true) and s:find('没有符合筛选',1,true),s); shot('detail-other')
@@ -317,7 +317,7 @@ function parts.Delete1()
     local own=folder..'1-'..results.entries()[2].id..'.jsonl'
     remove(1); assert(G.SETTINGS.profile==1); expect('deleted','0 0 0 0')
     assert(listed():sub(1,#list)==list and love.filesystem.getInfo(own) and not love.filesystem.getInfo(savePath()),'not kept')
-    start(); input('key','F1'); click(101,302); frames(3); s=words()
+    start(); input('key','F1'); click(124,302); frames(3); s=words()
     assert(not s:find(seed,1,true) and not s:find('失败',1,true) and s:find('其他对局共 1 局',1,true),s); shot('detail-deleted'); input('key','F1')
     enter(); lose(); expect('the next profile','0 1 0 0')
     toMenu(); remove(2); expect('another one deleted','0 1 0 0')
@@ -366,7 +366,7 @@ function parts.Fault1()
     start(); enter(); lose(); expect('lost','0 1 0 0')
     start(); enter(); local good=listed()
     allow(false); turn(); kit.advised(); assert(results.failed and guide.plan()); shot('failed')
-    input('key','F1'); kit.local_(101,302); frames(3); shot('failed-page'); input('key','F1')
+    input('key','F1'); kit.tab(124); frames(3); shot('failed-page'); input('key','F1')
     byStep(); lose(); expect('not written','0 2 0 0'); assert(results.failed and listed()==good)
     allow(true); wait('written',function() return not results.failed end,20); expect('written later','0 2 0 0')
     assert(listed():sub(1,#good)==good)
@@ -376,8 +376,8 @@ function parts.Fault1()
 end
 function parts.Fault2()
     expect('read what is left','0 1 0 0'); assert(select(2,results.entries())==2)
-    start(); kit.advised(); shot('damaged'); input('key','F1'); kit.local_(101,302); frames(3); shot('damaged-page')
-    kit.local_(27,302); frames(3); shot('damaged-seen'); input('key','F1')
+    start(); kit.advised(); shot('damaged'); input('key','F1'); kit.tab(124); frames(3); shot('damaged-page')
+    kit.tab(26); frames(3); shot('damaged-seen'); input('key','F1')
     enter(); lose(); expect('goes on','0 2 0 0'); assert(listed():sub(1,#before.list)==before.list)
     -- A result that cannot be written, on the page that tells of the loss. Then with the panel hidden, and with no help.
     local warning='战绩未保存'
@@ -410,17 +410,17 @@ local function fill()
 end
 if os.getenv('PROBE_MODE')=='Look' then fill() end
 function cases.Look()
-    local click=kit.local_
+    local click=kit.inPanel
     local function all(label)
         shot(label)
         kit.resize(640,360); shot(label..'-small'); kit.resize(1024,768); shot(label..'-narrow'); kit.resize(960,540)
     end
     kit.menu(); G.focused_profile=2; G.FUNCS.load_profile(); frames(5); kit.menu()
     start(); kit.advised(); all('new-compact')
-    input('key','F1'); click(101,302); frames(3); all('new')
+    input('key','F1'); click(124,302); frames(3); all('new')
     click(71,168); frames(3); shot('new-filters'); click(155,170); frames(3); shot('new-kinds'); input('key','F1')
     profile(1); start(); kit.advised(); all('compact')
-    input('key','F1'); click(101,302); frames(3); all('sums')
+    input('key','F1'); click(124,302); frames(3); all('sums')
     click(71,168); frames(3); all('filters')
     -- Every deck that occurs, over several pages.
     click(57,202); frames(3); shot('decks'); click(178,265); frames(3); shot('decks-2'); click(57,170); frames(3); shot('one-deck')
@@ -434,6 +434,6 @@ function cases.Look()
     click(32,265); frames(3); shot('runs-back')
     -- Every run, with the one being played on top.
     click(32,265); click(71,168); click(160,265); click(155,170); click(57,170); click(32,265); click(169,168); frames(3); shot('runs-all')
-    click(138,302); frames(3); shot('fields'); click(57,234); frames(3); shot('fields-off')
-    click(27,302); frames(3); shot('controls'); input('key','F1'); frames(3); shot('compact-after')
+    click(157,302); frames(3); shot('fields'); click(57,234); frames(3); shot('fields-off')
+    click(26,302); frames(3); shot('controls'); input('key','F1'); frames(3); shot('compact-after')
 end

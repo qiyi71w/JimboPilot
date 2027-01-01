@@ -428,7 +428,11 @@ function parts.notice()
         local lines = {}
         love.graphics = setmetatable({print=function(s) lines[#lines+1] = s end,getDimensions=function() return 1280,720 end,getHeight=function() return 720 end},
             {__index=function() return function() end end})
-        love.mouse, love.event, love.draw, Controller, JimboPilot = {getPosition=function() return 0,0 end}, {}, function() end, {}, {step={}}
+        -- Full auto has just ended with the run. What it says stands beside the warning.
+        local function ended() if case == 'result' then return '本局已打完','下一步由你选择' end end
+        local function no() return false end
+        love.mouse, love.event, love.draw, Controller = {getPosition=function() return 0,0 end}, {}, function() end, {}
+        JimboPilot = {step={},auto={lines=ended,aside=ended,on=no,running=no,waiting=no,drawn=no}}
         love.keypressed, love.window = function() end, {hasFocus=function() return true end}
         SMODS = {load_file=function(name) return loadfile(root..'/'..name) end}
         G.LANG = {font={FONT={getWidth=function() return 100 end,getHeight=function() return 16 end}}}
@@ -441,11 +445,13 @@ function parts.notice()
             local f = loadfile(root..'/'..name)
             return name ~= 'panel.lua' and f or function(...) panel = f(...); return panel end
         end
-        assert(loadfile(root..'/controls.lua'))(speed,guidance,env,service,b)
+        assert(loadfile(root..'/controls.lua'))(speed,guidance,env,service,{auto={fields='11111'}},b)
         if case == 'hidden' then panel.press('hide') elseif case == 'off' then guidance.enabled = false end
         local function told()
             lines = {}; love.draw()
-            local _, n = table.concat(lines,' '):gsub('战绩未保存','')
+            local s = table.concat(lines,' ')
+            assert(case ~= 'result' or s:find('本局已打完',1,true) and s:find('下一步由你选择',1,true),s)
+            local _, n = s:gsub('战绩未保存','')
             return n
         end
         assert(told() == 0,case); full = true

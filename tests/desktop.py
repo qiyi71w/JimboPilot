@@ -22,6 +22,7 @@ for f in (U.CreateDesktopW, K.OpenProcess, K.CreateToolhelp32Snapshot):
     f.restype = W.HANDLE
 U.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
 U.IsWindow.argtypes = [W.HWND]
+U.ShowWindow.argtypes = [W.HWND, C.c_int]
 for f in (K.WaitForSingleObject, K.TerminateProcess):
     f.argtypes = [W.HANDLE, W.DWORD]
 K.CloseHandle.argtypes = [W.HANDLE]
@@ -96,6 +97,8 @@ class Window:
                 time.sleep(x[0])
             elif op == 'focus':
                 raise NotImplementedError('No window has the focus on a desktop that is not shown')
+            elif op == 'show':
+                U.ShowWindow(self.handle, 6 if x[0] == 'minimized' else 9)
             elif op == 'move':
                 at = round(x[1]) << 16 | round(x[0])
                 self.post(0x200, self.held, at)

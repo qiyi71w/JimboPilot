@@ -250,7 +250,7 @@ local function transaction(action,scenario)
             click(G[area].cards[2]); click(card)
             wait('selected',guide.target); shot('selected')
             if action=='sell' then
-                input('F1'); shot('full'); input(842,384); shot('details')
+                input('F1'); shot('full'); input(862,384); shot('details')
                 input('F1'); input('F2'); shot('hidden'); input('F2')
             end
         end
