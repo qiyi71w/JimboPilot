@@ -528,13 +528,14 @@ run --build "$PACKAGE" --limit 5400 Z-Gold-60
 run --build "$PACKAGE" --limit 14000 --decks b_red,b_blue,b_yellow,b_green,b_black Z-Long-60
 run --build "$PACKAGE" --limit 900 --decks b_red,b_blue,b_yellow Z-Quick-60
 chain Z-Joint-24
-python3 tests/whole.py single "$RUNS/$GOLD_RUN"
-python3 tests/whole.py series "$RUNS/$LONG_RUN"
+python3 tests/whole.py client "$RUNS/$QUICK_RUN"
+python3 tests/whole.py single "$RUNS/$GOLD_1" "$RUNS/$GOLD_2" "$RUNS/$GOLD_3"
+python3 tests/whole.py series "$RUNS/$LONG_1" "$RUNS/$LONG_2" "$RUNS/$LONG_3"
 python3 tests/whole.py joint "$RUNS/$JOINT_RUN_1" "$RUNS/$JOINT_RUN_2"
 ```
 
 - `Gold`：红牌组，全自动的默认设置。
-- `Long`：持续运行，一次授权。`--decks` 列出几副牌组就打几局，次序由它固定，种子仍随机。
+- `Long`：持续运行，一次授权。点 **开始持续** 是最后一次输入，面板保持展开。`--decks` 列出几副牌组就打几局，次序由它固定，种子仍随机。
 - `Quick`：同 `Long`，但每个盲注只有一次出牌、没有弃牌，几分钟就能打完，用来检查工具。
 - `Joint`：接近终局的构造局面。同一局里先照指引手动，再单步，开启全自动后点牌接管，退出客户端；第二个客户端读档，再用全自动打到胜利。战绩只有一条，类型为混合。
 
@@ -542,12 +543,19 @@ python3 tests/whole.py joint "$RUNS/$JOINT_RUN_1" "$RUNS/$JOINT_RUN_2"
 
 `tests/whole.py` 在运行后核对，有一项不符就返回非零：
 
-- 开始之后没有输入，所有命令都由全自动执行，没有停下、故障和被拒绝的局面。
-- 开局、结果页和战绩的局数相同，每局一条；结果、底注、回合、最高单手、种子、执行者和决策次数都与事件日志一致。
-- 每局的牌组次序、倍率、间隔、策略和两局之间的等待正确，计划进度逐局加一，打满后计划文件已删除。
-- 公开计数与[裁判记录](#动作记录与公开计数)不矛盾，只在每局开始时从空计数登记。
+- 授权生效之后没有输入，所有命令都由全自动执行，没有停下、故障和被拒绝的局面。
+- 开局、结果页和战绩的局数相同，每局一条，而且模组自己读得出来。结果、底注、回合、最高单手、失败的盲注、种子、执行者、决策次数、开始时刻和用时都与事件日志一致。推演次数和决策耗时按 `timing` 里的消息时刻另算，只算真正用于已执行决策的询问。推理包身份取自它的清单。
+- 每个命令执行时的倍率、间隔和策略正确。牌组次序正确；结果页停 3 秒，只有游戏正在提示解锁时才可以更久。
+- 计划进度逐局加一，含最后一局，打满后计划文件已删除。通关在胜利页出现之前就入账，失败与失败页同时入账，两种先后都算对。
+- 公开计数与[裁判记录](#动作记录与公开计数)不矛盾，只在每局开始时从空计数登记。裁判、动作记录和发送时刻里出现过的每一页，都要有登记和应答。
 
-一次给出几个 `Long` 时，还核对牌组没有重复；几个 `Gold` 中至少要有一局通关。`tests/test_whole.py` 用构造的记录检查这个判定：缺一局、多一局、有人操作、中途停下、计数矛盾和进度不符都必须报错。
+`client` 只看单个客户端。`single` 和 `series` 是整批验收，还要核对：
+
+- `single`：恰好三个 `Gold`，至少一局通关。
+- `series`：一到三个 `Long`，合计 15 局，15 副牌组各一次。三个客户端各 5 局，两个是 8 局和 7 局。
+- 目录不重复，没有混入别的用例，每个客户端用的模组与当前检出逐文件相同。
+
+`joint` 也核对读档之后的公开计数。`tests/test_whole.py` 用构造的记录检查这个判定，上面每一条都有植入的错误。
 
 ```sh
 (cd tests && python3 -m unittest test_whole)
