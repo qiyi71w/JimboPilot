@@ -186,7 +186,8 @@ local function summary(plan,label)
         elseif plan and plan.shop then message=plan.terms end
     end
     if message then text(message,12,118,188,16,gold)
-    elseif guide.hint then text(guide.hint,12,118,188,16,grey) end
+    elseif guide.hint then text(guide.hint,12,118,188,16,grey)
+    elseif service.experimental then text('实验性',12,118,188,16,grey) end
     if speed.pending then
         text('就绪后 '..(speed.pending=='native' and '原版' or speed.pending..'×'),12,141,90,16,gold)
     elseif shown(view,3) and (plan or label or guide.manual) and guide.elapsed then
@@ -352,6 +353,11 @@ function panel.draw(plan,held)
             text(message,-82,top+16,184,16,gold)
         end
         if guide.enabled and guide.visible then
+            if service.experimental and not message and not guide.hint then
+                area('body',-62,0,56,28)
+                box(-62,0,56,27,well)
+                text('实验性',-60,13,52,16,grey)
+            end
             area('body',-86,-44,192,38)
             g.translate(-96,-108)
             decision(plan,label)

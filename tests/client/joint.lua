@@ -473,9 +473,9 @@ local function run()
     input('click',G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'))
     wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
     frames(10)
-    assert(not guide.plan() and not step.status and guide.status=='当前推理包不支持此难度')
+    assert(not guide.plan() and not step.status and guide.status=='未找到推理包')
     if suite=='Interrupt' then
-        panel('start'); panel('hide'); input('key','F9'); input('key','F10'); shot('no-source')
+        panel('start'); panel('hide'); input('key','F9'); input('key','F10'); shot('no-package')
         assert(not speed.override and #G.hand.highlighted==0 and step.status=='已停止')
         panel('show'); panel(rate)
     end

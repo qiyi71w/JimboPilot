@@ -1,7 +1,8 @@
 """Run the mod's own bridge and package life in LuaJIT, without the game. Run with the Python of the system it is for.
 
-replay   every recorded request through the adapter, each action compared with a direct answer
-resume   the counts taken at random pages, given to a new process, against those of the unbroken run
+replay   every recorded request through the bridge, compared with the package's answers without it and with those on record
+resume   the same, then the counts taken at random pages and given to a new process, against those of the unbroken run
+messages a record of messages and answers, sent through the bridge
 faults   what the client says and does about missing, wrong and failing packages, with the scripted one
 """
 import argparse
@@ -50,11 +51,11 @@ class Lua:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('part', choices=('replay', 'resume', 'faults'))
+    parser.add_argument('part', choices=('replay', 'resume', 'messages', 'faults'))
     parser.add_argument('--luajit', type=Path, required=True, help='libluajit-5.1.so.2, or lua51.dll of the game')
     parser.add_argument('--json', type=Path, required=True, help="Steamodded's libs/json/json.lua")
-    parser.add_argument('--build', type=Path, required=True, help='build 04 for this system')
-    parser.add_argument('--samples', type=Path, help='folder with requests.jsonl and answers.jsonl')
+    parser.add_argument('--build', type=Path, required=True, help='the inference package for this system')
+    parser.add_argument('--samples', type=Path, help='folder with requests.jsonl and answers.jsonl, or for messages the file')
     parser.add_argument('--run', type=Path, required=True, help='a new folder outside the repository')
     parser.add_argument('--restarts', type=int, default=12)
     parser.add_argument('--seed', type=int, default=1)
@@ -96,6 +97,13 @@ def main():
             message = lua.run(data.as_posix(), case, detail)
             failures += message is not None
             print('FAILED' if message else 'ok', case, detail, message or '', flush=True)
+    elif args.part == 'messages':
+        data = folder(args.part)
+        install(args.build, data)
+        samples.script(args.samples, data / 'messages.tsv')
+        message = lua.run(data.as_posix(), args.part, '')
+        print(message or 'messages: all sent')
+        failures = message is not None or not samples.compare(args.samples, data / 'answers.jsonl')
     else:
         data = folder(args.part)
         install(args.build, data)
@@ -105,9 +113,10 @@ def main():
         # Somewhere inside a run, with pages before and after.
         inside = [i for i in range(1, len(games) - 1) if games[i - 1] == games[i] == games[i + 1]]
         picks = sorted(random.Random(args.seed).sample(inside, args.restarts)) if args.part == 'resume' else []
+        samples.direct(args.build, data / 'pages.tsv', data / 'direct.jsonl')
         message = lua.run(data.as_posix(), args.part, ' '.join(str(i + 1) for i in picks))
         print(message or f'{args.part}: {len(pages)} pages, new processes at {picks}')
-        failures = message is not None or not samples.check(args.samples / 'answers.jsonl', data / 'answers.jsonl')
+        failures = message is not None or not samples.check(data / 'direct.jsonl', args.samples / 'answers.jsonl', data / 'answers.jsonl')
     raise SystemExit(bool(failures))
 
 

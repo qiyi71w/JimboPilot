@@ -23,10 +23,10 @@ sys.path.insert(0, str(ROOT / 'tests/packages'))
 from install import install
 
 # What stands in the package folder for each case of routes P, A and H: the scripted package's behaviour at each start,
-# None for the adapter, nothing if there is no package.
+# None for the real one, nothing if there is no package.
 PACKAGES = dict(P=dict(Live=None, Kill=None, Step=None, Silent=['silent'], Half=['half'], Long=['long'], Exit=['exit', 'exit', 'exit', 'ready'],
                        Quit=['ready'], Crash=['ready']),
-                A=dict.fromkeys(('Walk', 'Step', 'Sale', 'Empty', 'Other', 'Challenge', 'Endless')) |
+                A=dict.fromkeys(('Walk', 'Step', 'Sale', 'Empty', 'Stakes', 'Challenge', 'Endless')) |
                 dict.fromkeys(('Refuse', 'Break', 'Order', 'HangPage', 'HangAsk', 'Words', 'Move', 'Pass'), ['driven']),
                 H=dict.fromkeys(('Game', 'Each', 'Midas', 'Vampire', 'Dna', 'House', 'Psychic', 'Heart', 'Off', 'Sort')) |
                 dict.fromkeys(('Player', 'Step', 'Hurry', 'Turns'), ['driven']))
@@ -250,7 +250,7 @@ def main():
     parser.add_argument('--cache', type=Path, required=True)
     parser.add_argument('--runs', type=Path, required=True)
     parser.add_argument('--restart', type=Path, help='settings.jkr from an earlier isolated run')
-    parser.add_argument('--build', help='build 04 for the client\'s system, in its own spelling; for routes P, A and H')
+    parser.add_argument('--build', help='the inference package for the client\'s system, in its own spelling; for routes P, A and H')
     parser.add_argument('--lovely', type=Path, help='the Lovely archive for Windows; runs the Windows client from WSL')
     parser.add_argument('--python', help='the Windows Python, as WSL names it')
     args = parser.parse_args()

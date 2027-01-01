@@ -187,7 +187,7 @@ local function stock(kind,...)
     end
 end
 
--- Every command there is, by the player's own hands, with the adapter counting.
+-- Every command there is, by the player's own hands, with the real package counting.
 function cases.Each()
     local make=create_UIBox_blind_select
     function create_UIBox_blind_select(...)
@@ -550,7 +550,7 @@ end
 function cases.Player() evening('Player') end
 function cases.Step() evening('Step') end
 
--- A whole game against the real build: mostly by the advice, with the player's own ideas in between.
+-- A whole game with the real package: mostly by the advice, with the player's own ideas in between.
 function cases.Game()
     kit.quick(true)
     begin()
