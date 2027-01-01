@@ -181,7 +181,7 @@ run --build "$PACKAGE" A-Move-24 A-Pass-24
 for sample in 1-24 4-24 4-12; do
     run --build "$PACKAGE" --limit 900 E-{Redeem,Use,Boss,Sell,Item,Moves}"$sample"
 done
-run --build "$PACKAGE" --limit 900 E-{Ends,Twins,Hidden,Reasons,Unclear,Guard,Look}-24
+run --build "$PACKAGE" --limit 900 E-{Ends,Twins,Hidden,Reasons,Unclear,Guard,Look,Marks,Sizes}-24
 ```
 
 `E` 使用 `tests/client/advice.lua` 和 `tests/client/actions.lua`，两个平台都能运行。建议由 `driven` 假包给出，货架、持有的牌和余额由驱动准备。
@@ -191,7 +191,7 @@ run --build "$PACKAGE" --limit 900 E-{Ends,Twins,Hidden,Reasons,Unclear,Guard,Lo
 - `Ends` 在两区移牌后弃牌、使用死神、售出。`Twins` 换位两张同面牌，再让目标在移动途中离区、被同面牌替换、离区后回到原位。
 - `Hidden` 在琥珀之实下售出、移动背面小丑牌，再移牌后出牌和售出。`Reasons` 逐一核对不可用的原因。
 - `Unclear` 在受理后遮住结算证据，核对不补交，恢复后只结算一次。`Guard` 在授权后改变余额、价格、对象、资格或按钮，核对零提交。
-- `Look` 拍下每种新指引在各种窗口尺寸、隐藏面板和隐藏标记时的画面，最后检查先卖后买。
+- `Look` 拍下每种新指引在各种窗口尺寸、隐藏面板和隐藏标记时的画面，最后检查先卖后买。`Marks` 拍下每个按钮的箭头和卡牌的金、绿、红三种框，核对箭头不挡文字、价格和相邻按钮，外框贴合指针下倾斜的牌。`Sizes` 检查四种特殊尺寸的小丑牌。
 
 ## 动作记录与公开计数
 
@@ -243,7 +243,7 @@ run --restart "$RUNS/$C_RUN/.local/share/love/Balatro/settings.jkr" B-O-24
 run B-V-24 B-L-24
 ```
 
-`B` 使用独立观察驱动 `tests/client/blind.lua`。以普通新局为起点，1280×720，在窗口中点击或按键。`evidence/timing` 记录请求、回包、窗口命中和实际状态，`request*.json` 是来源收到的局面，`window*-before.png`、`window*-after.png` 是输入前后画面。另查该运行的 `.local/share/love/Balatro/` 下命名截图。逐次检查 `result` 为 `ok`，并核对截图上金框与可选按钮一致，等待、失效或关闭后不残留。
+`B` 使用独立观察驱动 `tests/client/blind.lua`。以普通新局为起点，1280×720，在窗口中点击或按键。`evidence/timing` 记录请求、回包、窗口命中和实际状态，`request*.json` 是来源收到的局面，`window*-before.png`、`window*-after.png` 是输入前后画面。另查该运行的 `.local/share/love/Balatro/` 下命名截图。逐次检查 `result` 为 `ok`，并核对截图上箭头指着可选按钮，等待、失效或关闭后不残留。
 
 - G：替换隐藏牌序、种子、内部随机字段和未展示商品，点重新分析，比对完整输入。首包序号 0 应报格式错误，重新分析后序号 1 可用。注入不兼容、非法、逆序和重复结果，临时加锁，改动按钮造成歧义或缺失；最后在格式错误状态手选小盲注。
 - P：打开和关闭菜单，长按 R 同种子重开，选盲、回主菜单、切换两次档案、继续同牌面，遇到解锁提示由窗口点继续。对照 `public-blinds.png` 与请求中的 `blind_states`。旧回包不得影响重新建立的请求。
@@ -278,7 +278,7 @@ run --restart "$RUNS/$I_RUN/.local/share/love/Balatro/settings.jkr" B-IR-24
 
 - A：核对 `details`、`candidates` 的分页、长名称、评分和无效字段，下一版弃牌建议在 `revised` 不再显示旧候选。检查 `partial`、`wrong`、`ready` 和 `reanalyzed`。将指针悬停在牌上，点击空白，面板内右键、调速、拖过手牌、隐藏与呼出。`timing` 的 `blank room` 和 `panel isolated` 应指向同一次原生按下，已选两张不变，牌桌右键再正常清除选择。
 - F：另需 `xwininfo`。在标题上按下鼠标，分别打开游戏菜单和将焦点移到私有显示的根窗口，松开后返回。检查 `menu-returned`、`blur-returned` 和 `timing`，面板手势不传入牌桌；两次恢复后的下一次手选各产生一次按下、释放和选牌。
-- 另跑 `B-G-24`，对照 `locked`、`locked-compact` 和两张 `revalidated` 截图。等待时保留同一动作和耗时，移除金框；解锁后重新指向原按钮，歧义或失效时清掉建议。
+- 另跑 `B-G-24`，对照 `locked`、`locked-compact` 和两张 `revalidated` 截图。等待时保留同一动作和耗时，移除箭头；解锁后重新指向原按钮，歧义或失效时清掉建议。
 - I：第八底注，五张小丑牌、两张消耗牌和五张出牌目标。对照 `inventory`、`consumable` 与移走面板后的 `uncovered`。分别隐藏精简计时和完整速度，滚轮放大至 110%，拖至右下角锁定，尝试移动及缩放。在 1280×720、1024×768、1600×900 间切换，检查 `locked`、`narrow`、`hidden-narrow`、`restored-narrow`、`large`、`returned`。
 - IR：仅复制游戏设置和独立偏好。核对 `restart`、`restart-narrow`、`restart-full` 的位置、锁、大小与两组字段。点隐藏指引和复位，检查 `reset` 位置、100% 和解锁状态，再显示指引、收起并手选盲注。不能恢复上次的目标。
 
