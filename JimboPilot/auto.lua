@@ -9,7 +9,8 @@ local STALL, BRIEF = 90, 4
 local SHOWN = 1
 local auto = {}
 -- `held` is why it waits for the player, `away` why it waits for the table to come back. `offer` is the action that
--- would be next and `since` when it could first be done. `moved` is when something last went on.
+-- would be next, `since` when it could first be done, and `shown` whether the player could see that it is next. `moved`
+-- is when something last went on. The time away from the table, since `left`, does not count.
 local session
 -- What is said after it ended or could not begin.
 local note
@@ -44,7 +45,7 @@ end
 
 local function go()
     local s = session
-    s.held, s.acted, s.reread, s.moved, s.told = nil, false, nil, now(), now()+BRIEF
+    s.held, s.reread, s.moved, s.told = nil, nil, now(), now()+BRIEF
     enter()
     -- Advice that is there or on its way still counts.
     if not step.busy() and not guidance.plan() and guidance.stuck() then guidance.analyze() end
@@ -129,6 +130,13 @@ local function absence()
     if not speed.visible() then return 'menu' end
 end
 
+-- After every picture of the game, with the advice that it shows. A window that is not drawn keeps nothing waiting.
+function auto.drawn(plan)
+    if not session or not session.offer then return end
+    session.drew = true
+    if plan == session.offer and plan.ready then session.shown = true end
+end
+
 function auto.update()
     if note and (note.run ~= G.GAME or note.till and now() >= note.till or note.made and note.made ~= made()
         or note.page and note.page ~= G.OVERLAY_MENU) then note = nil end
@@ -142,10 +150,13 @@ function auto.update()
     end
     -- Between the last hand and that page there is nothing to do.
     if s.held or not speed.playing() then return end
+    -- What ends it here ends it under a menu or without the focus too. Coming back does not ask again.
+    if step.unaccepted() then return hold('unclear','结果待确认') end
+    if not step.busy() and guidance.stuck() == 'answered' then return hold('none',guidance.reason or guidance.status) end
     local away = absence()
     if away then
-        if not s.away then s.offer = nil; step.cancel() end
-        s.away, s.moved = away, now()
+        if not s.away then s.offer, s.left = nil, now(); step.cancel() end
+        s.away = away
         local button = away == 'menu' and unlocked()
         if not button then s.button = nil
         elseif s.button ~= button then s.button, s.seen = button, now()
@@ -154,24 +165,28 @@ function auto.update()
     end
     if s.away then
         -- Whatever was done meanwhile, the table is read again.
-        s.away, s.button = nil, nil
+        s.away, s.button, s.moved = nil, nil, s.moved+now()-s.left
         if not step.busy() then guidance.analyze() end
         return
     end
     if s.page ~= record.page or s.made ~= made() then s.page, s.made, s.moved = record.page, made(), now() end
-    if step.unaccepted() or now()-s.moved >= STALL then return hold('unclear','结果待确认') end
+    if now()-s.moved >= STALL then return hold('unclear','结果待确认') end
     if step.busy() then s.offer = nil; return end
     local plan = guidance.plan()
     if not plan then
         s.offer = nil
-        local stuck = guidance.stuck()
         -- Advice can be lost to a table that is still changing. Another look is no second try: nothing was done.
-        if stuck == 'lost' and s.reread ~= s.made then s.reread = s.made; guidance.analyze()
-        elseif stuck then hold('none',guidance.reason or guidance.status) end
+        if guidance.stuck() then
+            if s.reread == s.made then return hold('none',guidance.reason or guidance.status) end
+            s.reread = s.made
+            guidance.analyze()
+        end
         return
     end
     if not plan.ready then return end
-    if plan ~= s.offer then s.offer, s.since = plan, now() end
+    -- The player sees what comes before it is done, even without a gap.
+    if plan ~= s.offer then s.offer, s.since, s.drew, s.shown = plan, now(), false, false; return end
+    if s.drew and not s.shown then return end
     if s.acted and now()-s.since < modes.auto.gap then return end
     if step.start('auto') then s.acted = true end
 end

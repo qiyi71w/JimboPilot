@@ -181,6 +181,7 @@ function love.draw()
     if plan and guidance.visible then markers(plan,panel.unit()) end
     panel.draw(plan,held[1])
     g.pop()
+    auto.drawn(plan)
 end
 
 -- The native controller has one left press/release slot per update. In a

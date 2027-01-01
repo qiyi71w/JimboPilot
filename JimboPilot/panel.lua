@@ -60,7 +60,8 @@ function panel.wheel(y)
 end
 function panel.release(x,y) layout.finish(x,y,height()) end
 function panel.press(id,x,y,held)
-    if layout.dragging() then return end
+    -- A panel on the move takes nothing but what keeps full auto from going on.
+    if layout.dragging() and not (id=='mode' and auto.on() or id=='hold' and auto.running()) then return end
     if id=='drag' and held and not layout.locked then layout.start(x,y,height())
     elseif id=='expand' then
         full,hidden=hidden or not full,false
