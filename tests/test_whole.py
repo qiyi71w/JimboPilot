@@ -324,8 +324,11 @@ class Together(unittest.TestCase):
         self.assertTrue(code)
 
     def test_fifteen_runs(self):
-        for shares in ((5, 5, 5), (8, 7), (7, 8), (15,)):
+        for shares in ((5, 5, 5), (8, 7), (7, 8), (15,), (3, 3, 3, 3, 3)):
             self.good(self.long(*shares))
+        self.bad('not [3, 3, 3, 3, 3]', self.long(3, 3, 3, 3, 2))
+        self.bad('not [3, 3, 3, 3, 3]', self.long(4, 3, 3, 3, 2))
+        self.bad('not None', self.long(3, 3, 3, 3))
         self.bad('not [7, 8]', self.long(5, 5))
         self.bad('not [5, 5, 5]', self.long(5, 5, 4))
         self.bad('not [5, 5, 5]', self.long(6, 5, 4))

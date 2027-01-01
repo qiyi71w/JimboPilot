@@ -1,7 +1,7 @@
 """After runs of route Z: whether nobody helped, and whether the results and the plan say what the game did.
 
 python3 tests/whole.py single <run> <run> <run>   the whole of three Z-Gold: all count, and at least one of them has to be won
-python3 tests/whole.py series <run>...            the whole of fifteen runs by one, two or three Z-Long, each deck once
+python3 tests/whole.py series <run>...            the whole of fifteen runs by one, two, three or five Z-Long, each deck once
 python3 tests/whole.py client <run>...            any Z-Gold, Z-Long or Z-Quick by itself, which proves nothing about the whole
 python3 tests/whole.py joint <run> <run>          the two clients of one Z-Joint
 """
@@ -20,7 +20,7 @@ RESULTS = dict(won='win', lost='loss')
 DECKS = {'b_' + name for name in ('red blue yellow green black magic nebula ghost abandoned checkered zodiac painted anaglyph '
                                   'plasma erratic').split()}
 # How many runs each client plays, by the number of clients.
-SHARES = {1: [15], 2: [7, 8], 3: [5, 5, 5]}
+SHARES = {1: [15], 2: [7, 8], 3: [5, 5, 5], 5: [3, 3, 3, 3, 3]}
 # Seconds on the page that ends a run, for the rollout of the balanced strategy, and for the game to clear the screen.
 REST, BUDGET, WIPE = 3, 1.5, 5
 

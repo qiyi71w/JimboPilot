@@ -552,7 +552,7 @@ python3 tests/whole.py joint "$RUNS/$JOINT_RUN_1" "$RUNS/$JOINT_RUN_2"
 `client` 只看单个客户端。`single` 和 `series` 是整批验收，还要核对：
 
 - `single`：恰好三个 `Gold`，至少一局通关。
-- `series`：一到三个 `Long`，合计 15 局，15 副牌组各一次。三个客户端各 5 局，两个是 8 局和 7 局。
+- `series`：全部 `Long` 合计 15 局，15 副牌组各一次。可以是一个客户端 15 局，两个分 8 局和 7 局，三个各 5 局，或五个各 3 局。
 - 目录不重复，没有混入别的用例，每个客户端用的模组与当前检出逐文件相同。
 
 `joint` 也核对读档之后的公开计数。`tests/test_whole.py` 用构造的记录检查这个判定，上面每一条都有植入的错误。
