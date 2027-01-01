@@ -180,6 +180,7 @@ function cases.Page()
     again(); off('F6',function() input('key','F6') end,'自动已停止')
     again(); off('F8',function() input('key','F8') end); guide.toggle()
     -- A button of that page. It does for the player what it always does.
+    again(); off('seed',function() press(anywhere('copy_seed'),function() return not auto.on() end) end,'你已接管，自动停止')
     again(); off('new run',function() press(anywhere('notify_then_setup_run'),function() return anywhere('start_setup_run') end) end)
     again(); off('menu',function() press(anywhere('go_to_menu'),function() return G.screenwipe end) end)
     wait('main menu',function() return G.STAGE==G.STAGES.MAIN_MENU end,20); none(3,'in the menu')
@@ -351,7 +352,7 @@ function parts.Kill5()
     -- Left in the ordinary way, it is asked about too.
     G.FUNCS.go_to_menu(); kit.menu(); start(7); wait('plays',function() return made()>0 end,60); again(6); frames(3)
 end
-function parts.Kill6() kit.run(8); asks('closed','已完成 1/7 局，从这局接着计') end
+function parts.Kill6() kit.run(8); asks('closed','已完成 0/7 局，从这局接着计') end
 function cases.Kill() parts['Kill'..before.part]() end
 
 -- Without the focus nothing is dealt, and back at it the time begins anew. With the option it goes on.
@@ -362,8 +363,8 @@ function cases.Away()
     if not windows then shot('blurred') end
     local t=now(); way[2](); local one=dealt(2); note('after the return',one.at-t); assert(one.at-t>=3)
     -- A menu of the player stops it and its clock as well.
-    wait('the table',speed.visible,20); frames(10); input('key','escape'); wait('menu',function() return G.OVERLAY_MENU end,5); frames(20)
-    clock=series.plan().seconds; quiet(3,'menu'); assert(series.plan().seconds==clock and auto.on()); input('key','escape'); wait('closed',speed.visible,5)
+    wait('the table',speed.visible,20); frames(10); input('key','Escape'); wait('menu',function() return G.OVERLAY_MENU end,5); frames(20)
+    clock=series.plan().seconds; quiet(3,'menu'); assert(series.plan().seconds==clock and auto.on()); input('key','Escape'); wait('closed',speed.visible,5)
     modes.set('series','unfocused',true); ended(); way[1](); dealt(3,20); wait('plays away',function() return made()>0 end,60); way[2]()
 end
 
