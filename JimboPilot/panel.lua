@@ -340,6 +340,8 @@ local function direction(plan)
 end
 
 local function details(plan)
+    -- Only while it can be asked. The box above tells of anything else.
+    if not service.text() then text('已连接 '..service.identity.package,14,162,184,16,grey,true) end
     local d=plan and plan.details
     local where=plan and not guide.visible and direction(plan)
     if not d then
@@ -350,14 +352,14 @@ local function details(plan)
     local detailRows=pages[d]
     -- Where the next click goes takes the first of five rows, and keeps it while there is none. The page buttons take the last.
     local above=guide.visible and 0 or 1
-    if where then text(where,12,168,188,17) end
+    if where then text(where,12,182,188,17) end
     local size=5-above
     if #detailRows>size then size=size-1 end
     local count=math.max(1,math.ceil(#detailRows/size))
     detailPage=math.min(detailPage,count)
     for i=1,size do
         local line=detailRows[(detailPage-1)*size+i]
-        if line then text(line,14,145+(i+above)*23,184,16,paper,true) end
+        if line then text(line,14,162+(i+above)*20,184,16,paper,true) end
     end
     if count>1 then
         button('prev','上一页',10,252,65,nil,detailPage==1)

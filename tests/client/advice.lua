@@ -495,6 +495,27 @@ function cases.Cut()
     shot('recovered')
 end
 
+-- The open panel names the package it is connected to, and only while it is: on Gold Stake and on one that is experimental.
+function cases.Link()
+    service.onFault(noteFault)
+    local function look(label,on)
+        assert(says('已连接')==on and (not on or says('已连接 '..service.identity.package)),label..' tells of another connection')
+        shot(label)
+    end
+    local function open() input('key','F1'); tab(91) end
+    for _,stake in ipairs({8,1}) do
+        run(stake); open()
+        if not connected() then look('starting-'..stake,false) end
+        wait('connected',connected,95); assert(advised()); look('connected-'..stake,true)
+        input('key','F1'); look('compact-'..stake,false); open()
+        local n=breaks('on stake '..stake,true); look('restarting-'..stake,false)
+        wait('restarted',connected,95); onward(n); assert(advised()); look('restarted-'..stake,true)
+        if stake==8 then input('key','F1'); G.FUNCS.go_to_menu(); menu() end
+    end
+    local n=breaks('for good',true); frames(2); assert(service.stopped); look('stopped',false)
+    input('key','F4'); wait('retried',connected,95); onward(n); assert(advised()); look('retried',true)
+end
+
 local function hang(asking)
     driven()
     local p=newest()
