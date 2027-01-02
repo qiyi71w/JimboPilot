@@ -40,7 +40,7 @@
 - `state` 是决策阶段：`BLIND_SELECT`、`SELECTING_HAND`、`ROUND_EVAL`、`SHOP`，或 `TAROT_PACK`、`PLANET_PACK`、`SPECTRAL_PACK`、`STANDARD_PACK`、`BUFFOON_PACK`。
 - `hand`、`jokers`、`consumables`、`shop_jokers`、`shop_vouchers`、`shop_booster`、`pack_cards` 按桌面顺序列牌，不可用的区域为空。动作里的下标对应这些数组；动作的区域名沿用游戏写法，库存消耗牌写作 `consumeables`。
 - `highlighted` 是该手牌的选中次序，未选中为 `false`。`pack_choices` 是包内剩余次数，包外为空值。
-- `blind` 是当前盲注的名称、分数要求和停用状态。`blind_states`、`blind_choices`、`blind_tags` 对应选盲画面，教程尚未开放标签时 `blind_tags` 为空值。
+- `blind` 是当前盲注的名称、分数要求和停用状态。`blind_states`、`blind_choices`、`blind_tags` 对应选盲画面，教程尚未开放标签时，`blind_tags` 的 `Small` 和 `Big` 都是 `null`。
 - `shop_vouchers` 列出货架上的全部优惠券。`voucher` 只写本底注固有的那一张，优惠券标签带来的不算；兑换任一张后为空值。
 
 背面牌不能与其他未知牌区分：
@@ -52,7 +52,7 @@
 
 游戏没有加锁、没有会改变局面的事件、处于决策阶段、每张牌都翻转完毕，并连续两帧如此，才生成页面。控制器转圈和小丑牌提示抖动不影响判断。
 
-只支持普通模式底注 1～8、每次最多选 5 张和标准商店货位。挑战、无尽模式或改动过这些规则时不发请求，面板显示原因。
+只支持普通模式底注 1～8、每次最多选 5 张和标准商店货位。其他情况不发请求：挑战和无尽模式里没有面板；普通对局改动过这些规则时，面板显示原因。
 
 ### 决策详情
 
@@ -169,7 +169,7 @@ run --build "$PACKAGE" A-Refuse-24 A-Order-24 A-Break-24 A-HangPage-24 A-HangAsk
 run --build "$PACKAGE" A-Move-24 A-Pass-24
 ```
 
-`A` 使用 `tests/client/advice.lua`，两个平台都能运行。`--limit` 是单个客户端的运行上限，默认 250 秒。`timing` 记录收发的消息、每次提交由玩家还是单步发出、授权的撤销和按键前后的状态；`pages.jsonl` 保存发出的页面。
+`A` 使用 `tests/client/advice.lua`，两个平台都能运行。`--limit` 是单个客户端的运行上限，默认 250 秒。`timing` 记录收发的消息、每次提交由玩家还是单步发出（不是单步发出的都记为 `player`，跳盲标签自动打开卡包也在内）、授权的撤销和按键前后的状态；`pages.jsonl` 保存发出的页面。
 
 - 前三行用正式包，其余用 `driven` 假包。Walk 从首个决策点开始，每种动作轮流用窗口点击和单步执行，次数写入 `coverage`。用 `--seed` 换开局，动作没有出齐时合并几局来看。
 - Step 单步一次，再手动一次。Sale 用五张弱小丑牌换来先卖后买的建议，只应售出一张。Empty 在超级幻灵包里用掉火祭，手牌清空后没有建议，由玩家跳过。跳过之前暂停全自动，精简、完整和隐藏面板都要同时写出“已暂停”、能否跳过和怎么继续，不再询问，也不执行；不能跳过的情形由驱动拿走按钮来制造。Challenge、Endless 检查挑战和无尽中不发送消息，手动操作正常。
@@ -585,7 +585,7 @@ run --restart "$RUNS/$X_RUN/.local/share/love/Balatro/settings.jkr" X-X-24
 
 ## 库存消耗牌
 
-`{kind='use', item=1, cards={1,2}}` 指向页面 `consumables` 中的第一张库存牌及 `hand` 的前两张手牌。无需选择时省略 `cards` 或传空表。能否使用和允许的张数由客户端按游戏规则核对，需要小丑牌的效果只认正面可见的小丑牌。使用后 `consumeable_usage_total` 和 `last_tarot_planet` 随之更新。见[使用指引](features/consumables.md)。
+`{kind='use', item=1, cards={1,2}}` 指向页面 `consumables` 中的第一张库存牌及 `hand` 的前两张手牌。无需选择时省略 `cards` 或传空表。能否使用和允许的张数由客户端按游戏规则核对，要挑选或改变小丑牌的效果只认正面可见的小丑牌，生命十字章只看小丑牌的数量和空栏位。使用后 `consumeable_usage_total` 随之更新；塔罗牌和星球牌还会更新 `last_tarot_planet`，幻灵牌不会。见[使用指引](features/consumables.md)。
 
 ```sh
 run Y-MS1-24 Y-MH1-24 Y-MM1-24
@@ -706,7 +706,7 @@ run C-MU1-24 C-LU1-24 C-CU1-24
 ```
 
 - H、D、K 分别核对 Handy、Garbage、Skip 的原生提示。改变计数后，旧授权必须撤销；提示未揭示时，指引只写“未知标签”。重新揭示后再次授权，核对入账。
-- T 从游戏教程入口开始，通过窗口略过各段提示、打完小盲注、提现、离店。核对标签行未开放时 `blind_tags` 为空值且不接受跳过，商店教程结束后能跳过大盲注，停在 Boss。
+- T 从游戏教程入口开始，通过窗口略过各段提示、打完小盲注、提现、离店。核对标签行未开放时 `blind_tags` 的 `Small` 和 `Big` 都是 `null`，且不接受跳过，商店教程结束后能跳过大盲注，停在 Boss。
 - P 在选盲、跳盲和提现按钮上按住鼠标，先移开松手，再测试原地松手。按住期间不发新请求，也不接收迟到建议。取消时已有指引仍指向原按钮；若尚未收到建议，松手后重读局面请求一次。游戏接受后要到下一决策点才再请求。检查 `holding`、`held frames`、`request` 和 `accepted` 的顺序。
 - W 在游戏接受后先按窗口 F10。与 R 的内部切点分开看，须在下一决策就绪前命中。手动提现后直到结算板退出应等待就绪；对照 G 在原地移除按钮回调时应报失效。
 - U 在最后复核后触发原生按钮冷却，让真实点击不被接受。M、L、C 分别针对选择、跳过、提现。窗口 F10、再次 F9、旧回包和旧任务均不得造成补交。按钮冷却结束后仍无接受证据，应持续显示“结果待确认”。

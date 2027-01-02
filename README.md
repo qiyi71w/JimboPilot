@@ -14,7 +14,7 @@ Balatro（小丑牌）的游戏内 AI 助手。它在牌桌上标出建议的操
 
 在已有 Lovely 和 Steamodded 的[兼容环境](docs/features/speed.md)中，先[构建管道辅助库](docs/development.md#管道辅助库)，再把仓库的 `JimboPilot/` 目录复制到 `Mods/` 下，确认目录内有 `JimboPilot.json` 和 `lovely.toml`。只安装这个目录。重启游戏，进入普通对局，点右侧面板的 **展开**，选择 **4×** 即可加速，点 **恢复原版** 回到自己的速度。Windows 和 Linux 都可以调速。
 
-助手只根据你当时能看到的信息给建议，不读取牌堆顺序、未来的商店商品和本局种子。
+助手只根据你当时能看到的信息给建议，不使用牌堆顺序、未来的商店商品和本局种子。种子只记在本机的[战绩](docs/features/results.md)里，不会发给推理包。
 
 ## AI 来自哪里
 

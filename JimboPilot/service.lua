@@ -48,14 +48,16 @@ local function start()
     service.send(JSON.encode{v=record.protocol, op='hello', need=record.capabilities})
 end
 
--- `f(reason)` runs while the failed process still exists and before anything
--- replaces it. Withdraw every grant that rests on its answers here.
+-- `f(reason)` runs once the failed connection is of no more use, and before
+-- anything is cleared away or begun anew. Its process may still exist or have
+-- ended by itself. Withdraw every grant that rests on its answers here.
 function service.onFault(f)
     listeners[#listeners+1] = f
 end
 
 -- `f(message, line)` gets every message after the handshake. JSON.decode drops
 -- null and cannot tell {} from []; use service.member for what is handed back.
+-- There is one receiver: another call takes the place of the one before.
 function service.onMessage(f)
     listener = f
 end
