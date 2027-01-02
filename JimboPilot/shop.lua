@@ -1,8 +1,13 @@
-local cardView,submitted = ...
+-- Trades: everything in the shop but its packs, and sales wherever the cards are held.
+local cardView,record = ...
+local effect = assert(SMODS.load_file('effect.lua'))()
 local executor = {}
+-- `control` is where a card keeps its button. A sale names its own area.
 local kinds = {
-    buy={label='购买',button='buy_from_shop',gate='can_buy'},
-    sell={label='售出',button='sell_card',gate='can_sell_card'},
+    buy={label='购买',button='buy_from_shop',gate='can_buy',area='shop_jokers',control='buy_button'},
+    buy_use={label='购买并使用',button='buy_from_shop',gate='can_buy_and_use',area='shop_jokers',control='buy_and_use_button'},
+    redeem={label='兑换',button='use_card',gate='can_redeem',area='shop_vouchers',control='buy_button'},
+    sell={label='售出',button='sell_card',gate='can_sell_card',control='use_button'},
     reroll={label='重掷',button='reroll_shop',gate='can_reroll'},
     leave={label='下一个回合',button='toggle_shop',id='next_round_button'}
 }
@@ -12,23 +17,20 @@ local function affordable(cost)
     return cost == 0 or cost <= G.GAME.dollars-G.GAME.bankrupt_at
 end
 
-local function destination(card)
-    if card.ability.set=='Joker' then return G.jokers end
-    if card.ability.consumeable then return G.consumeables end
-    if card.ability.set=='Default' or card.ability.set=='Enhanced' then return G.deck end
-end
-
--- check_for_buy_space posts an alert even when only asking for advice.
-local function restriction(card,buy)
-    if buy then
-        local area = destination(card)
-        if not area then return '无法入库' end
-        if not affordable(card.cost) then return '余额不足' end
-        if area~=G.deck and #area.cards+1+card.ability.extra_slots_used>area.config.card_limit+card.ability.card_limit then
-            return area==G.jokers and '小丑牌已满' or '消耗牌已满'
-        end
-    elseif not card:can_sell_card() then
-        return card.ability.eternal and '永恒牌不能卖出' or '不能卖出'
+-- Why this trade can't be made, however long the player waits.
+local function restriction(point,kind,card)
+    if kind=='sell' then
+        -- The button of a concealed card does not say why it is off.
+        if SMODS.is_eternal(card,{from_sell=true}) then return point.members[card] and '永恒牌不能卖出' or '不能卖出' end
+        return
+    end
+    local area = kind=='buy' and record.destination(card)
+    if area==nil then return '无法入库' end
+    if not affordable(card.cost) then return '余额不足' end
+    if kind=='buy_use' and not effect.limits(point,card) then return '不能使用' end
+    -- check_for_buy_space posts an alert even when only asking for advice.
+    if area and area~=G.deck and #area.cards+1+card.ability.extra_slots_used>area.config.card_limit+card.ability.card_limit then
+        return area==G.jokers and '小丑牌已满' or '消耗牌已满'
     end
 end
 
@@ -64,7 +66,6 @@ function shop.capture(point)
         for _,card in ipairs(list) do
             local face = cardView(card,not held,held)
             if not face.unknown then
-                if held or name=='shop_jokers' then face.reason=restriction(card,not held) end
                 if not held then stickers(face,card) end
                 face.slots = card.ability.card_limit
                 face.extra = card.ability.extra_slots_used
@@ -98,60 +99,37 @@ function shop.current(point)
     return true
 end
 
--- A buy-and-use button can be legal when there is no room to buy. Do not
--- expose either that shortcut or voucher redemption as an inventory order.
-function shop.view(point,view)
-    view.rerollCost,view.balanceFloor = point.rerollCost,point.floor
-    view.purchases,view.rerolls = point.purchases,point.rerolls
-    view.actions[#view.actions+1]='leave'
-    if affordable(point.rerollCost) then view.actions[#view.actions+1]='reroll' end
-    local buy,sell = false,false
-    for name,list in pairs(point.areas) do
-        for i,card in ipairs(list) do
-            local item,face = view.areas[name].cards[i],point.offers[card]
-            if not face.unknown then
-                item.blocked = face.reason
-                if name:sub(1,5)=='shop_' then stickers(item,card) end
-                if name=='shop_jokers' then
-                    item.canBuy = not face.reason
-                    buy = buy or item.canBuy
-                    if card.ability.consumeable then item.canBuyAndUse=affordable(card.cost) and not not card:can_use_consumeable() end
-                elseif name=='jokers' or name=='consumeables' then
-                    item.canSell = not face.reason
-                    sell = sell or item.canSell
-                elseif name=='shop_vouchers' then
-                    item.canRedeem = card.cost<=point.dollars-point.floor
-                end
-            end
-        end
-    end
-    if buy then view.actions[#view.actions+1]='buy' end
-    if sell then view.actions[#view.actions+1]='sell' end
-end
-
 local function nameOf(card)
     local center = card.config.center
-    if destination(card)==G.deck and center.key~='m_stone' then
+    if record.destination(card)==G.deck and center.key~='m_stone' then
         return localize(card.base.suit,'suits_singular')..localize(card.base.value,'ranks')
     end
     return localize{type='name_text',set=center.set,key=center.key}
 end
 
 function shop.bind(point,a)
-    local kind = a.kind
-    local action = {kind=kind,shop=point,executor=executor,buttonLabel=kinds[kind].label}
-    if kind=='buy' or kind=='sell' then
-        local buy = kind=='buy'
-        if buy and a.area~='shop_jokers' or not buy and a.area~='jokers' and a.area~='consumeables' then return end
+    local kind, spec = a.kind, kinds[a.kind]
+    local action = {kind=kind,shop=point,executor=executor,buttonLabel=spec.label}
+    if spec.control then
+        local held = kind=='sell'
+        if held and a.area~='jokers' and a.area~='consumeables' or not held and a.area~=spec.area then return end
         local list = point.areas[a.area]
         local card = list and type(a.slot)=='number' and list[a.slot]
-        if not card or not point.members[card] then return nil,'目标不可用' end
-        local face = point.offers[card]
-        action.card, action.price = card,buy and face.cost or face.sell
-        if not buy then action.inventory=list.area end
-        action.terms=shop.terms(face)
-        action.label = action.buttonLabel..nameOf(card)..(buy and ' $' or ' +$')..action.price
-        if face.reason then return nil,action.label..' '..face.reason end
+        local known = card and point.members[card]
+        if not card or not known and not held then return nil,'目标不可用' end
+        action.card = card
+        if held then action.inventory=list.area end
+        if known then
+            local face = {}
+            stickers(face,card)
+            action.terms = shop.terms(face)
+            action.price = held and card.sell_cost or card.cost
+            action.label = spec.label..nameOf(card)..(held and ' +$' or ' $')..action.price
+        -- What lies face down keeps its name, price and terms to itself.
+        else action.label = spec.label..'背面小丑牌' end
+        local reason = restriction(point,kind,card)
+        if reason then return nil,action.label..' '..reason end
+        if kind=='buy_use' then action.warning = effect.warning(effect.describe(card,effect.limits(point,card))) end
     elseif kind=='reroll' then
         action.price = point.rerollCost
         action.label = action.buttonLabel..' $'..action.price
@@ -178,10 +156,11 @@ local function button(action,box,ready)
     local spec = kinds[action.kind]
     local node,visible = locate(box.UIRoot,spec,box.states.visible)
     if node==false then return '目标不唯一' end
+    -- The game tells the two ways to buy apart by this id alone.
     if not node or node.UIBox~=box or action.confirm and node~=action.confirm
         or action.kind=='leave' and node.config.button~=spec.button
         or action.card and (node.config.ref_table~=action.card or box.parent~=action.card)
-        or node.config.id=='buy_and_use' or node.config.button and node.config.button~=spec.button then
+        or (node.config.id=='buy_and_use')~=(action.kind=='buy_use') or node.config.button and node.config.button~=spec.button then
         return '商店按钮已失效'
     end
     action.confirm = node
@@ -198,9 +177,9 @@ function shop.refresh(action,ready)
     ready = ready and not (locks.selling_card or locks.shop_reroll or locks.toggle_shop)
     local card = action.card
     if not card then return button(action,G.shop,ready) end
-    local buy = action.kind=='buy'
+    local held = action.inventory
     if ready then
-        local reason = restriction(card,buy)
+        local reason = (not held or not card:can_sell_card()) and (restriction(action.shop,action.kind,card) or held and '不能卖出')
         if reason then return reason end
     end
     local area = card.area
@@ -210,8 +189,8 @@ function shop.refresh(action,ready)
     if not card.highlighted then action.pick=card end
     local nextCard = action.cancel or action.pick
     ready = ready and card.states.visible and card.VT.w>0 and area.states.visible and not area.REMOVED
-    if buy or card.highlighted then
-        local box = card.children[buy and 'buy_button' or 'use_button']
+    if not held or card.highlighted then
+        local box = card.children[kinds[action.kind].control]
         local reason = button(action,box,ready and not nextCard and #area.highlighted==1 and area.highlighted[1]==card)
         if reason then return reason end
     else
@@ -220,7 +199,7 @@ function shop.refresh(action,ready)
         action.confirm = nil
     end
     if nextCard then
-        if not action.shop.members[nextCard] or nextCard.area~=area then return '选择已失效' end
+        if action.shop.members[nextCard]==nil or nextCard.area~=area then return '选择已失效' end
         local states=nextCard.states
         action.ready=ready and states.visible and states.click.can and states.collide.can
             and area:can_highlight(nextCard)
@@ -255,98 +234,6 @@ function executor.matches(selected,action)
     return true
 end
 
-function shop.contains(area,target)
-    for _,card in ipairs(area.cards) do if card==target then return true end end
-    return false
-end
-
--- Observe the same native boundary for a player click and a single step.
--- Keep native references only in the outstanding proof, never in the log.
-local log,pending
-function shop.track(entries)
-    if log~=entries then log,pending=entries,nil end
-    if pending and pending.confirm() then
-        log[#log+1]=pending.entry
-        pending=nil
-    end
-end
-
-function shop.transactions(entries)
-    local copy={}
-    for i,entry in ipairs(entries) do
-        local item={kind=entry.kind,round=entry.round,ante=entry.ante,price=entry.price,area=entry.area}
-        if entry.card then
-            item.card={}
-            for k,v in pairs(entry.card) do item.card[k]=v end
-        end
-        copy[i]=item
-    end
-    return copy
-end
-
-local function proof(kind,card,price)
-    local game=G.GAME
-    local scores=game.round_scores
-    local after=game.dollars+(kind=='sell' and price or -price)
-    if kind=='buy' then
-        local area,count=destination(card),scores.cards_purchased.amt+1
-        return function()
-            return card.area==area and shop.contains(area,card) and scores.cards_purchased.amt==count and game.dollars==after
-        end
-    elseif kind=='sell' then
-        local old=card.area
-        return function() return game.dollars==after and card.area~=old and not shop.contains(old,card) end
-    elseif kind=='reroll' then
-        local count,area,stock=scores.times_rerolled.amt+1,G.shop_jokers,{}
-        for i,item in ipairs(area.cards) do stock[i]=item end
-        return function()
-            if scores.times_rerolled.amt~=count or game.dollars~=after then return false end
-            if G.shop_jokers~=area or #area.cards~=game.shop.joker_max then return false end
-            for _,item in ipairs(stock) do if item.area==area or shop.contains(area,item) then return false end end
-            return true
-        end
-    end
-    local old=G.shop
-    return function() return not G.shop and old.REMOVED and G.STATE==G.STATES.BLIND_SELECT end
-end
-
-local function observe(kind,lock)
-    local key=kinds[kind].button
-    local native=G.FUNCS[key]
-    G.FUNCS[key]=function(e,...)
-        if not log or G.STATE~=G.STATES.SHOP or not G.shop then return native(e,...) end
-        local game,locks=G.GAME,G.CONTROLLER.locks
-        local entry={kind=kind,round=game.round,ante=game.round_resets.ante,price=0}
-        local card
-        if kind=='buy' or kind=='sell' then
-            local buy=kind=='buy'
-            card=e.config.ref_table
-            if buy then
-                if e.config.id=='buy_and_use' or card.area~=G.shop_jokers then return native(e,...) end
-                entry.area='shop_jokers'
-            elseif card.area==G.jokers then entry.area='jokers'
-            elseif card.area==G.consumeables then entry.area='consumeables'
-            else return native(e,...) end
-            entry.card=cardView(card,buy,not buy)
-            if entry.card.unknown or buy and not destination(card) then return native(e,...) end
-            stickers(entry.card,card)
-            entry.price=buy and card.cost or card.sell_cost
-        elseif kind=='reroll' then entry.price=game.current_round.reroll_cost end
-        local confirm=proof(kind,card,entry.price)
-        local result=native(e,...)
-        if result~=false and (not lock or locks[lock]) then
-            submitted()
-            pending={entry=entry,confirm=confirm,node=e}
-        end
-        return result
-    end
-end
-observe('buy')
-observe('sell','selling_card')
-observe('reroll','shop_reroll')
-observe('leave','toggle_shop')
-
-local function unconfirmed() return false end
 function executor.send(selected,action)
     local nextCard = action.cancel or action.pick
     if nextCard then
@@ -362,11 +249,7 @@ function executor.send(selected,action)
         nextCard:click()
         return
     end
-    action.shop.submitted=true
-    local previous=pending
-    action.node:click()
-    if pending and previous~=pending and pending.node==action.node then return pending.confirm end
-    return unconfirmed
+    return record.commit(action.node.click,action.node)
 end
 -- Pack offers use the same balance floor, public terms and native controls.
 shop.affordable,shop.stickers,shop.nameOf,shop.locate = affordable,stickers,nameOf,locate

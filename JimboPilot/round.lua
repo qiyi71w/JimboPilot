@@ -1,15 +1,12 @@
+local shop, record = ...
 local round = {}
 local executor = {}
 
--- Defeat clears the active blind before the cash button appears. Keep the
--- public score requirement and paid blind bonus with the board that shows them.
-local evaluation = setmetatable({},{__mode='k'})
-local evaluate = G.FUNCS.evaluate_round
-function G.FUNCS.evaluate_round(...)
-    local g = G.GAME
-    local won = g.chips >= g.blind.chips
-    evaluation[G.round_eval] = {required=won and g.blind.chips or nil,reward=won and g.blind.dollars or 0}
-    return evaluate(...)
+-- The Boss is drawn again from the prompt beside the board, whichever blind is next.
+local REROLL = {gate='reroll_boss_button'}
+local function rerollButton()
+    local box = G.blind_prompt_box
+    if box and not box.REMOVED and box.UIRoot then return shop.locate(box.UIRoot,REROLL,box.states.visible) end
 end
 
 local function clickable(node)
@@ -69,8 +66,6 @@ function round.capture(point)
     if point.phase == 'cash' then
         point.payout = G.GAME.current_round.dollars
         point.score = G.GAME.chips
-        local result = evaluation[G.round_eval]
-        if result then point.required, point.reward = result.required, result.reward end
         local reason = cashButton(point)
         if reason then return reason end
         if not clickable(point.cash) then return '等待就绪' end
@@ -80,7 +75,6 @@ function round.capture(point)
     local g, r = G.GAME, G.GAME.round_resets
     point.choices = {}
     point.blindAnte, point.scaling = r.blind_ante, g.starting_params.ante_scaling
-    local amount = get_blind_amount(point.blindAnte)
     for name,state in pairs(r.blind_states) do
         if state ~= 'Hide' then
             local key = r.blind_choices[name]
@@ -90,12 +84,13 @@ function round.capture(point)
             local row = (state == 'Select' or state == 'Upcoming') and box and not box.REMOVED
                 and box:get_UIE_by_ID('tag_container')
             point.choices[name] = {key=key,state=state,rule=blind,mult=blind.mult,
-                row=row,tagDollars=tagDollars(row),required=amount*blind.mult*point.scaling,reward=reward(name,blind)}
+                row=row,tagDollars=tagDollars(row),reward=reward(name,blind)}
         end
     end
     point.tag = point.skip and point.skip.config.ref_table
     point.tagKey, point.orbital = publicTag(point.tag), orbital(point.tag)
     point.skips = g.skips or 0
+    point.reroll_boss, point.rerolled = rerollButton() or nil, r.boss_rerolled
 end
 
 function round.current(point)
@@ -107,7 +102,8 @@ function round.current(point)
             and point.board.alignment.offset.y == G.ROOM.T.y+15 then return false end
         return point.payout == g.current_round.dollars and point.score == g.chips
     end
-    if point.skips ~= (g.skips or 0) or point.blindAnte ~= r.blind_ante or point.scaling ~= g.starting_params.ante_scaling
+    if point.skips ~= (g.skips or 0) or point.rerolled ~= r.boss_rerolled
+        or point.blindAnte ~= r.blind_ante or point.scaling ~= g.starting_params.ante_scaling
         or point.tagKey ~= publicTag(point.tag) or point.orbital ~= orbital(point.tag) then return false end
     for name,choice in pairs(point.choices) do
         if choice.state ~= r.blind_states[name] or choice.key ~= r.blind_choices[name]
@@ -125,7 +121,16 @@ function round.validate(point)
 end
 
 function round.owns(kind)
-    return kind == 'select' or kind == 'skip' or kind == 'cash'
+    return kind == 'select' or kind == 'skip' or kind == 'cash' or kind == 'reroll_boss'
+end
+
+local function reroll(point)
+    local unlimited = G.GAME.used_vouchers.v_retcon
+    local label = localize('b_reroll_boss')..' $10'
+    local reason = not point.reroll_boss and '没有重掷资格' or point.rerolled and not unlimited and '本底注已重掷'
+        or not shop.affordable(10) and '余额不足'
+    if reason then return nil,label..' '..reason end
+    return {kind='reroll_boss',label=label,terms=unlimited and '重掷次数不限' or '本底注仅可重掷 1 次',executor=executor}
 end
 
 function round.bind(point,a)
@@ -133,6 +138,7 @@ function round.bind(point,a)
     if point.cash then
         if a.kind ~= 'cash' or a.blind ~= nil and a.blind ~= point.blind then return end
         label = localize('b_cash_out')..' '..localize('$')..format_ui_value(point.payout)
+    elseif a.kind == 'reroll_boss' then return reroll(point)
     elseif a.blind == point.blind then
         if a.kind == 'select' then label = '选择'..point.name
         elseif a.kind == 'skip' and point.skip then
@@ -147,6 +153,10 @@ end
 
 function round.refresh(point,action,ready)
     local node = point[action.kind]
+    if action.kind == 'reroll_boss' then
+        if rerollButton() ~= node then return '重掷按钮已失效' end
+        ready = ready and node.config.button
+    end
     action.ready = ready and not point.pressed and clickable(node)
     action.node = action.ready and node or nil
 end
@@ -159,34 +169,8 @@ function executor.matches(node,action)
     return not action.ready or action.node == node
 end
 
-function executor.send(node,action)
-    local game, resets = G.GAME, G.GAME.round_resets
-    local blind, number = game.blind_on_deck, game.round
-    if action.kind == 'cash' then
-        local total = game.dollars + game.current_round.dollars
-        node:click()
-        return function()
-            return G.STATE == G.STATES.SHOP and not G.round_eval and game.dollars == total
-                and game.previous_round.dollars == total
-        end
-    end
-    local target = node.config.ref_table
-    if action.kind == 'skip' then
-        local count = (game.skips or 0) + 1
-        local nextBlind = blind == 'Small' and 'Big' or 'Boss'
-        node:click()
-        -- A tag may spend itself on the very next event. Observe the actual
-        -- transfer synchronously, not just the later list of remaining tags.
-        local added = game.tags[#game.tags] == target
-        return function()
-            return added and game.skips == count and game.blind_on_deck == nextBlind
-                and resets.blind_states[blind] == 'Skipped' and resets.blind_states[nextBlind] == 'Select'
-        end
-    end
-    node:click()
-    return function()
-        return game.round == number+1 and resets.blind == target and resets.blind_states[blind] == 'Current'
-    end
+function executor.send(node)
+    return record.commit(node.click,node)
 end
 
 return round

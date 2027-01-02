@@ -42,8 +42,8 @@ local function input(node,y,drag)
 end
 local function source(view,reply)
     requests[#requests+1]={view=view,reply=reply}
-    note('request',#requests,view.phase,view.dollars,view.rerollCost,table.concat(view.actions,','))
-    save('request'..#requests..'.json',JSON.encode(view))
+    note('request',#requests,view.state,view.dollars,view.pack_choices)
+    save('request'..#requests..'.json',JimboPilot.page.encode(view))
 end
 local function reply(req,action,revision)
     local ok=req.reply{protocol=1,revision=revision or 1,action=action}
@@ -77,7 +77,6 @@ local function enter()
     function Game:start_run(args)
         start(self,args)
         G.GAME.dollars=40; level_up_hand(nil,'High Card',true,99)
-        if suite=='History' then add_joker('c_hermit',nil,true) end
         if suite=='Follow' or suite=='Take' then add_joker('c_sun',nil,true) end
         if spectral or suite=='Order' then
             for _,key in ipairs({'j_joker','j_juggler','j_sly'}) do add_joker(key,nil,true) end
@@ -102,7 +101,7 @@ local function enter()
     elseif suite=='Guard' then
         G.GAME.current_round.used_packs={'p_buffoon_normal_2','p_buffoon_normal_2'}
     elseif kind=='double' then
-        G.GAME.modifiers.booster_choice_mod=1
+        G.GAME.current_round.used_packs={'p_buffoon_mega_1','p_buffoon_normal_2'}
     elseif kind=='standard' then
         G.GAME.current_round.used_packs={'p_standard_normal_1','p_buffoon_normal_2'}
     end
@@ -113,11 +112,10 @@ local function enter()
     wait('shop',function() return G.STATE==G.STATES.SHOP and speed.ready() end)
     assert(speed.request(rate) and speed.current()==rate)
     frames(10); state('fixture',mode,fps)
-    assert(guide.status=='未连接建议源')
+    assert(guide.status=='未找到推理包')
     input('F9'); assert(not step.status and not guide.target()); shot('offline')
     guide.setSource(source)
     wait('first request',function() return requests[1] end)
-    assert(#requests[1].view.transactions==0)
 end
 local gate={starts=0,sends=0,calls=0,received=0}
 local function instrument(executor)
@@ -309,7 +307,7 @@ local function perform(order,card)
     if suite=='Race' then races(req,order,plan)
     elseif suite=='Manual' then
         local unit=love.graphics.getWidth()/1280
-        input('F1'); input(1141*unit,513*unit); input('F3')
+        input('F1'); input(1149*unit,513*unit); input('F3')
         assert(not guide.visible and guide.plan()==plan)
         shot(label..'-unmarked')
         if card then click(card) end
@@ -363,14 +361,7 @@ local function perform(order,card)
     frames(10); state('natural',order.kind); shot(label..'-settled')
     assert(not reply(req,order,5) and gate.calls==calls+1 and not guide.plan())
     if suite~='Manual' then assert(gate.received==gate.calls); gate.release(gate.ticket) end
-    local view=requests[#requests].view
-    assert(#view.packs==gate.calls and view.packs[gate.calls].kind==order.kind)
-    assert(view.submissions[1].kind=='play')
-    if suite=='History' then
-        assert(#view.transactions==1 and view.transactions[1].kind=='reroll')
-        assert(#view.submissions==2 and view.submissions[2].kind=='use' and view.submissions[2].key=='c_hermit')
-    else assert(#view.transactions==0 and #view.submissions==1) end
-    return view
+    return requests[#requests].view
 end
 local function refresh()
     local req=requests[#requests]
@@ -401,19 +392,8 @@ end
 
 local function quotes(opening)
     local mods=G.GAME.modifiers
-    local function check(size,choices)
-        local face=refresh().view.areas.shop_booster.cards[1]
-        note('quote',face.key,face.cost,face.size,face.choices)
-        assert(face.size==size and face.choices==choices)
-    end
-    check(2,1)
     invalid(opening,'first','offer size',function() mods.booster_size_mod=1 end,function() mods.booster_size_mod=nil end)
     invalid(opening,'last','offer choices',function() mods.booster_choice_mod=1 end,function() mods.booster_choice_mod=nil end)
-    mods.booster_size_mod=1; check(3,1)
-    mods.booster_choice_mod=8; check(3,3)
-    mods.booster_size_mod=-2; check(1,1)
-    mods.booster_size_mod,mods.booster_choice_mod=nil,nil
-    check(2,1)
 end
 
 local function guards()
@@ -421,7 +401,7 @@ local function guards()
     local opening={kind='open',slot=1}
     local pick={kind='pick',slot=1,cards=targetKey and {1,2}}
     local first=requests[1]
-    assert(not first.view.areas.pack_cards and not reply(first,pick))
+    assert(#first.view.pack_cards==0 and first.view.pack_choices==JimboPilot.page.null and not reply(first,pick))
     local deck=G.deck.cards
     deck[1],deck[2]=deck[2],deck[1]
     assert(same(first.view,refresh().view)); note('hidden deck equal')
@@ -437,7 +417,7 @@ local function guards()
         assert(same(before.view,refresh().view)); note('unopened pair equal')
     end
     local cash=g.dollars; g.dollars=0
-    local poor=refresh(); assert(not poor.view.areas.shop_booster.cards[1].canOpen and not reply(poor,opening))
+    assert(not reply(refresh(),opening))
     assert(guide.status:find('余额不足') and not step.start()); shot('poor'); g.dollars=cash
     local price=stock.cost
     invalid(opening,'first','price',function() stock.cost=price+1 end,function() stock.cost=price end)
@@ -456,12 +436,13 @@ local function guards()
     reject({kind='pick',slot=1,cards={1,1}})
     if targetKey then
         local a,b=G.hand.cards[1],G.hand.cards[2]
-        local original=a.config.card
+        local original,other=a.config.card,G.deck.cards[1]
+        local face=other.config.card
         a:flip(); wait('back',function() return a.sprite_facing=='back' and speed.ready() end)
         local hidden=refresh()
-        a:set_base(b.config.card); local pair=refresh()
-        assert(a.config.card~=original and pair.view.areas.hand.cards[1].unknown and same(hidden.view,pair.view))
-        note('hidden target equal'); a:set_base(original); a:flip()
+        a:set_base(face); other:set_base(original); local pair=refresh()
+        assert(face~=original and pair.view.hand[1].unknown and same(hidden.view,pair.view))
+        note('hidden target equal'); a:set_base(original); other:set_base(face); a:flip()
         wait('face',function() return a.sprite_facing=='front' and speed.ready() end)
         invalid(pick,'last','hand leaves',function() G.hand:remove_card(a); G.hand:emplace(a,'front') end,function() frames(12) end)
         refresh(); perform(pick,card)
@@ -470,8 +451,7 @@ local function guards()
     assert(card.config.center.key=='j_juggler')
     local limit=G.jokers.config.card_limit
     G.jokers.config.card_limit=0
-    local full=refresh()
-    assert(#full.view.actions==1 and full.view.actions[1]=='pass' and not reply(full,pick) and not step.start())
+    assert(not reply(refresh(),pick) and guide.status:find('小丑牌已满') and not step.start())
     shot('full'); G.jokers.config.card_limit=limit
     local choices=g.pack_choices
     invalid(pick,'first','choices',function() g.pack_choices=choices+1 end,function() g.pack_choices=choices end)
@@ -507,8 +487,6 @@ local function guards()
     wait('new selection',function() return G.STATE==G.STATES.SHOP and speed.ready() end)
     gate.release(grant); gate.release(old)
     assert(gate.calls==4 and G.jokers.cards[1]==current and #G.jokers.cards==1 and g.dollars==cash-2*price)
-    local history=refresh().view.packs
-    assert(#history==4 and history[2].kind=='pass' and history[3].kind=='open' and history[4].kind=='pick')
     state('same face retired',card.ID,current.ID,original.ID); shot('returned'); click(current); state('player')
 end
 local function gold(card)
@@ -521,11 +499,11 @@ local function gold(card)
         local before=refresh()
         protected:set_eternal(true)
         local after=refresh()
-        assert(not before.view.areas.jokers.cards[1].eternal and after.view.areas.jokers.cards[1].eternal)
+        assert(not before.view.jokers[1].ability.eternal and after.view.jokers[1].ability.eternal)
         note('public protection',protected.ID,protected.config.center.key)
         protected:flip(); wait('concealed',function() return protected.sprite_facing=='back' and speed.ready() end)
         local hidden=refresh(); protected:set_eternal(false)
-        assert(hidden.view.areas.jokers.cards[1].unknown and same(hidden.view,refresh().view))
+        assert(same(hidden.view.jokers[1],{unknown=true}) and same(hidden.view.jokers,refresh().view.jokers))
         note('hidden protection equal'); protected:flip()
         wait('revealed',function() return protected.sprite_facing=='front' and speed.ready() end)
         invalid(order,'last','protection',function() protected:set_eternal(true) end)
@@ -533,8 +511,8 @@ local function gold(card)
     else
         card:set_eternal(false); card:set_perishable(true); card:set_rental(true)
         local req=refresh()
-        local item=req.view.areas.pack_cards.cards[1]
-        assert(item.perishTally==5 and item.rentalRate==3 and reply(req,order)); shot('terms')
+        local a=req.view.pack_cards[1].ability
+        assert(a.perish_tally==5 and a.rental and req.view.rental_rate==3 and reply(req,order)); shot('terms')
         click(card); wait('confirm',function() return guide.target() end); shot('confirm')
         input('F1'); shot('full'); input('F2'); input('F2'); shot('hidden'); input('F2')
         invalid(order,'last','rental',function() G.GAME.rental_rate=4 end,function() G.GAME.rental_rate=3 end)
@@ -562,8 +540,8 @@ local function gold(card)
             for _,j in ipairs(held) do assert(j==protected or j.edition.key=='e_polychrome') end
         end
     else
-        local j=v.areas.jokers.cards[1]
-        assert(held[1]==card and j.perishTally==5 and j.rentalRate==3)
+        local a=v.jokers[1].ability
+        assert(held[1]==card and a.perish_tally==5 and a.rental)
     end
     return v
 end
@@ -575,7 +553,7 @@ local function reorder(name)
     local pack,choices=G.pack_cards.cards[1],G.GAME.pack_choices
     local starts=gate.starts
     local order={kind='reorder',area=name,moves={{card=1,to=3}}}
-    assert(req.view.areas[name].reorder and reply(req,order))
+    assert(reply(req,order))
     wait('ready '..name,function() return guide.plan().ready end)
     local plan=guide.plan()
     assert(plan.card==a and plan.to==3)
@@ -601,9 +579,8 @@ local function reorder(name)
     assert(area.cards[1]==b and b.rank==1 and area.cards[2]==c and c.rank==2 and area.cards[3]==a and a.rank==3)
     assert(G.pack_cards.cards[1]==pack and choices==G.GAME.pack_choices)
     local v=requests[#requests].view
-    assert(v.phase=='pack' and v.choices==choices and v.dollars==req.view.dollars and #v.packs==1)
-    local last=v.orders[#v.orders]
-    assert(last.area==name and table.concat(last.order,',',1,3)=='2,3,1')
+    assert(v.state=='TAROT_PACK' and v.pack_choices==choices and v.dollars==req.view.dollars)
+    assert(same(v[name][1],req.view[name][2]) and same(v[name][2],req.view[name][3]) and same(v[name][3],req.view[name][1]))
     state('ordered',name,b.ID,c.ID,a.ID,pack.ID)
     shot(name..'-landed')
 end
@@ -634,17 +611,9 @@ local function follow(pack)
     wait('inventory used',function() return speed.ready() and requests[#requests]~=req end)
     local v=requests[#requests].view
     assert(gate.calls==2 and not step.pending and not guide.plan() and #G.consumeables.cards==0)
-    assert(v.phase=='pack' and v.choices==req.view.choices and G.pack_cards.cards[1]==pack)
-    assert(#v.packs==1 and G.GAME.round_scores.cards_purchased.amt==1 and v.dollars==req.view.dollars)
-    local use=v.submissions[2]
-    assert(#v.submissions==2 and use.kind=='use' and use.key=='c_sun' and #use.cards==2)
-    for _,card in ipairs({a,b}) do
-        local found=false
-        for _,face in ipairs(use.cards) do
-            if face.rank==card.base.value and face.suit==original[card] then found=true end
-        end
-        assert(found)
-    end
+    assert(v.state=='TAROT_PACK' and v.pack_choices==req.view.pack_choices and G.pack_cards.cards[1]==pack)
+    assert(G.GAME.round_scores.cards_purchased.amt==1 and v.dollars==req.view.dollars)
+    assert(v.last_tarot_planet=='c_sun' and v.consumeable_usage_total.tarot==1 and #v.consumables==0)
     for card,suit in pairs(original) do
         state('effect',card.ID,suit,card.base.suit)
         assert(card.area==G.hand and card.base.suit==((card==a or card==b) and 'Hearts' or suit))
@@ -658,40 +627,28 @@ local function follow(pack)
 end
 local function run()
     local routes={Normal={pick=true,pass=true,sun=true,remove=true,standard=true,double=true},Order={remove=true},
-        Manual={pick=true,pass=true,sun=true,remove=true}, Guard={pick=true,sun=true}, History={sun=true},
+        Manual={pick=true,pass=true,sun=true,remove=true}, Guard={pick=true,sun=true},
         Hold={pass=true}, Follow={remove=true}, Take={remove=true},
         Unclear={open=true,pick=true,pass=true,sun=true}, Window={pick=true,pass=true,sun=true,remove=true},
         Race={pick=true,pass=true,sun=true,remove=true}, Gold={terms=true,ankh=true,hex=true}}
     assert(routes[suite] and routes[suite][kind] and (rate==1 or rate==4) and (fps==12 or fps==24),'unknown pack scenario')
     enter()
     local t,f=now(),frame
-    if suite=='History' then
-        local function granted(action)
-            local req=requests[#requests]
-            assert(reply(req,action)); input('F9')
-            wait('prior '..action.kind,function() return requests[#requests]~=req and speed.ready() end)
-            assert(not reply(req,action,9))
-        end
-        granted({kind='reroll'}); granted({kind='use',item=1})
-        assert(G.GAME.dollars==66 and #G.consumeables.cards==0)
-    elseif suite=='Guard' then guards(); return end
+    if suite=='Guard' then guards(); return end
     local req=requests[#requests]
-    assert(req.view.areas.shop_booster.cards[1].canOpen,'no open action')
     local item=G.shop_booster.cards[1]
     local price,cash=item.cost,G.GAME.dollars
     local v=perform({kind='open',slot=1},item)
     if gate.masked then return end
-    assert(v.phase=='pack' and v.dollars==cash-price and v.packs[1].price==price and v.choices==(kind=='double' and 2 or 1))
-    local quote=req.view.areas.shop_booster.cards[1]
-    assert(quote.size==#v.areas.pack_cards.cards and quote.choices==v.choices)
-    if suite=='History' then v.packs[1].card.key='changed'; v.packs[1].price=999 end
+    assert(v.state:match('_PACK$') and v.dollars==cash-price and v.pack_choices==(kind=='double' and 2 or 1))
+    assert(req.view.shop_booster[1].cost==price and v.pack_size==#v.pack_cards)
     local card,box=G.pack_cards.cards[1],G.booster_pack
     if suite=='Follow' or suite=='Take' then return follow(card) end
     if suite=='Hold' then
         gate.action,gate.card='pass',nil
         local hold=dofile(os.getenv('HOME')..'/probe/hold.lua')
         v=hold(gate,requests,reply,refresh,input,wait,shot,note,{kind='pass'},{kind='pick',slot=1})
-        assert(v.phase=='shop' and v.dollars==cash-price and #v.packs==2 and v.packs[2].kind=='pass')
+        assert(v.state=='SHOP' and v.dollars==cash-price)
         return
     end
     if suite=='Order' then
@@ -710,14 +667,14 @@ local function run()
         state('retired',previous.REMOVED,card.REMOVED,card.area and card.area.REMOVED)
         assert(previous.REMOVED and card.REMOVED and (not card.area or card.area.REMOVED))
     else
-        if targetKey then assert(card.config.center.key==targetKey and v.areas.pack_cards.cards[1].use) end
+        if targetKey then assert(card.config.center.key==targetKey and v.pack_cards[1].key==targetKey) end
         v=perform({kind='pick',slot=1,cards=targetKey and {1,2}},card)
         if gate.masked then return end
         if kind=='double' then
-            assert(v.choices==1 and v.phase=='pack' and #G.pack_cards.cards==1 and gate.calls==2 and G.jokers.cards[1]==card)
+            assert(v.pack_choices==1 and v.state=='BUFFOON_PACK' and #G.pack_cards.cards==3 and gate.calls==2 and G.jokers.cards[1]==card)
             v=perform({kind='pick',slot=1},G.pack_cards.cards[1]); assert(#G.jokers.cards==2)
         elseif targetKey then
-            assert(#v.packs[2].targets==2 and #G.consumeables.cards==0)
+            assert(#G.consumeables.cards==0)
             for i,c in ipairs(original) do
                 state('effect',c.ID,suits[c],c.base.suit,c.area==G.deck)
                 if kind=='remove' and i<=2 then assert(c.area~=G.deck)
@@ -726,9 +683,8 @@ local function run()
             assert(#G.deck.cards==(kind=='remove' and 50 or 52))
         else assert(card.area==(kind=='standard' and G.deck or G.jokers)) end
     end
-    assert(box.REMOVED and not G.booster_pack and v.phase=='shop' and v.dollars==cash-price and v.purchases==1)
-    assert(gate.button.REMOVED and #v.areas.shop_booster.cards==1 and v.areas.shop_booster.cards[1].canOpen)
-    assert(v.packs[1].price==price and v.packs[1].card.key==req.view.areas.shop_booster.cards[1].key)
+    assert(box.REMOVED and not G.booster_pack and v.state=='SHOP' and v.dollars==cash-price)
+    assert(gate.button.REMOVED and #v.shop_booster==1 and G.GAME.round_scores.cards_purchased.amt==1)
     click(G.shop_booster.cards[1]); state('player'); shot('player')
     note('fps',(frame-f)/(now()-t))
 end

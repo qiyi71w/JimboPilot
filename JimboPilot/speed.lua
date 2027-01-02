@@ -1,27 +1,23 @@
 -- An explicit 1x is a choice even if the native setting happens to be 1x.
 -- All pending choices belong to the current run; there is no deferred event.
+local environment = ...
 local speed = {}
 local run
-local major, minor = love.getVersion()
-local verifiedVersion = G.VERSION == '1.0.1o-FULL' and major == 11 and minor == 5
-    and tostring(SMODS.version) == '1.0.0~BETA-1503a'
-    and tostring(SMODS.Mods.Lovely.version) == '0.9.0'
-    and love.system.getOS() == 'Linux' and jit.arch == 'x64'
-
--- mod_list is still being built while the entry file runs. Mods already
--- contains the full dependency resolution, including later priorities.
-local function verifiedMods()
-    for id, mod in pairs(SMODS.Mods) do
-        if mod ~= SMODS.current_mod and mod ~= SMODS and id ~= 'Balatro' and id ~= 'Lovely'
-            and not mod.disabled and (mod.can_load or mod.lovely) then return false end
-    end
-    return true
-end
-local supported = verifiedVersion and verifiedMods()
 
 local function playing()
     return G.STAGE == G.STAGES.RUN and G.GAME and not G.GAME.challenge
         and G.STATE ~= G.STATES.GAME_OVER and not G.GAME.win_notified
+end
+
+speed.playing = playing
+
+-- How the run ended, once the game shows it on its own page: 'won' or 'lost'. What the score or the flags of the run
+-- say before that does not count.
+function speed.result()
+    local overlay = G.OVERLAY_MENU
+    if G.STAGE ~= G.STAGES.RUN or not overlay or not overlay:get_UIE_by_ID('jimbo_spot') then return end
+    if G.STATE == G.STATES.GAME_OVER then return 'lost' end
+    if G.GAME.win_notified and overlay:get_UIE_by_ID('you_win_UI') then return 'won' end
 end
 
 function speed.visible()
@@ -44,10 +40,13 @@ function speed.idle()
         or c.locks.frame_set or c.locks.frame or c.dragging.target or (G.GAME.STOP_USE or 0) > 0 then return false end
     for _, queue in pairs(G.E_MANAGER.queues) do
         for _, event in ipairs(queue) do
-            -- Only the perpetual background spin survives a settled decision in this build.
+            -- Two events outlive a settled decision in this build: the background
+            -- spin, and the pulse of a Joker that is ready to trigger.
             if event.blocking then return false end
             local src = debug.getinfo(event.func, 'S')
-            if src.linedefined ~= 2360 or not src.short_src:match('game.lua$') then return false end
+            local spin = src.linedefined == 2360 and src.short_src:match('game.lua$')
+            local pulse = src.linedefined == 1317 and src.short_src:match('functions/common_events.lua$')
+            if not spin and not (pulse and not event.blockable) then return false end
         end
     end
     return true
@@ -106,7 +105,7 @@ end
 function speed.request(value)
     if value ~= 'native' and value ~= 1 and value ~= 4 then return false end
     if value ~= 'native' and not JimboPilot.guidance.enabled then return false end
-    if not supported or not playing() or run ~= G.GAME then return false end
+    if not environment.supported or not playing() or run ~= G.GAME then return false end
     if value == (speed.override or 'native') then
         speed.pending = nil
     elseif speed.ready() then
@@ -121,6 +120,5 @@ function speed.restore()
     return speed.request('native')
 end
 
-speed.supported = supported
-if not supported then speed.reason = verifiedVersion and '模组未验证' or '版本未验证' end
+speed.supported = environment.supported
 return speed

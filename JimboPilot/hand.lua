@@ -1,4 +1,4 @@
-local cardView, revealed = ...
+local cardView, revealed, record = ...
 local hand = {}
 local executor = {}
 local kinds = {
@@ -173,17 +173,6 @@ function executor.send(state, action)
         card:click()
         return
     end
-    local play = action.kind == 'play'
-    local score = G.GAME.round_scores[play and 'cards_played' or 'cards_discarded']
-    local round = G.GAME.current_round
-    local counter = play and 'hands_played' or 'discards_used'
-    local count, used = score.amt+#action.targets, round[counter]+1
-    G.FUNCS[kinds[action.kind].button](action.node)
-    local accepted = score.amt == count
-    -- The callback writes the card count synchronously, but a hand isn't
-    -- counted as played until scoring. A callback return is not a receipt.
-    return function()
-        return accepted and round[counter] == used
-    end
+    return record.commit(G.FUNCS[kinds[action.kind].button],action.node)
 end
 return hand

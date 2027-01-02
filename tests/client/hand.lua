@@ -9,7 +9,7 @@ end
 local function analyze()
     local n=#requests
     input('analyze')
-    return nextRequest(n,'hand')
+    return nextRequest(n,'SELECTING_HAND')
 end
 local function click(card)
     local was=not not card.highlighted
@@ -34,15 +34,19 @@ local function submit(action,button)
     local previous=requests[n]
     assert(pilot.target()==button)
     input(action.kind,center(button))
-    local fresh=nextRequest(n,'hand')
+    local fresh=nextRequest(n,'SELECTING_HAND')
     assert(not pilot.plan() and not send(previous,'play',{1},99))
     assert(pilot.status=='等待建议')
-    local v=fresh.view
-    local entry=v.submissions[#v.submissions]
-    assert(entry.kind==action.kind and #entry.cards==#action.targets)
-    assert(v.hands==G.GAME.current_round.hands_left and v.discards==G.GAME.current_round.discards_left)
-    note('accepted',entry.kind,#entry.cards,v.hands,v.discards,v.score)
+    local v,w=fresh.view,previous.view
+    local play=action.kind=='play'
+    assert(v.hands_left==w.hands_left-(play and 1 or 0) and v.discards_left==w.discards_left-(play and 0 or 1))
+    for _,card in ipairs(action.targets) do assert(card.area==G.discard) end
+    note('accepted',action.kind,#action.targets,v.hands_left,v.discards_left,v.chips)
     return fresh
+end
+-- Whether the page lists this face among the cards known to be discarded.
+local function gone(view,rank,suit)
+    for _,card in ipairs(view.discard) do if card.rank==rank and card.suit==suit then return true end end
 end
 frames(10)
 local cards=G.hand.cards
@@ -59,7 +63,7 @@ if mode=='H' then
     assert(plan~=instant and plan.pick==cards[2] and plan.targets[2]==cards[4])
     assert(not send(req,'play',{1},3) and not send(req,'play',{1},2))
     check('updated',plan,0,0)
-    input('details',1143,514); input('F3',0,0,.12)
+    input('details',1149,514); input('F3',0,0,.12)
     assert(not pilot.visible and pilot.plan()==plan and plan.pick==cards[2])
     shot('unmarked-pick')
     click(cards[2]); assert(not send(req,'play',{1},4))
@@ -68,7 +72,7 @@ if mode=='H' then
     check('wrong',plan,1,1)
     input('F3',0,0,.12)
     assert(pilot.visible and pilot.plan()==plan and plan.cancel==cards[5])
-    shot('marked-cancel'); input('controls',1090,514)
+    shot('marked-cancel'); input('controls',1084,514)
     click(cards[4]); check('extra',plan,2,1)
     input('hide',1115,381)
     assert(pilot.enabled and not pilot.visible and pilot.plan()==plan)
@@ -77,18 +81,21 @@ if mode=='H' then
     click(cards[5])
     local button=G.buttons:get_UIE_by_ID('discard_button')
     check('corrected',plan,2,0,button)
-    input('details',1143,514); shot('discard-details')
+    input('details',1149,514); shot('discard-details')
     input('compact'); check('compact-ready',plan,2,0,button)
     input('expand')
     local next=analyze()
-    assert(not send(req,'play',{1},6) and next.view.areas.hand.cards[2].selected and next.view.areas.hand.cards[4].selected)
+    assert(not send(req,'play',{1},6) and next.view.hand[2].highlighted and next.view.hand[4].highlighted)
     assert(send(next,'discard',{2,4}))
     local renewed=pilot.plan()
     assert(renewed~=plan and renewed.targets[1]==plan.targets[1])
     check('renewed',renewed,2,0,button)
     local v=submit(renewed,button).view
-    assert(v.hands==4 and v.discards==3 and #v.submissions==1)
-    for i,slot in ipairs({2,4}) do assert(same(v.submissions[1].cards[i],next.view.areas.hand.cards[slot])) end
+    assert(v.hands_left==4 and v.discards_left==3 and #v.discard==2)
+    for _,slot in ipairs({2,4}) do
+        local card=next.view.hand[slot]
+        assert(gone(v,card.rank,card.suit))
+    end
     shot('drawn')
 elseif mode=='HF' then
     assert(not send(req) and pilot.status=='暂无建议')
@@ -166,21 +173,21 @@ elseif mode=='HF' then
     recover('replaced')
     check('fresh-button',plan,5,0,button)
     local fresh=submit(plan,button)
-    assert(fresh.view.hands==3 and fresh.view.discards==4 and fresh.view.score>0)
+    assert(fresh.view.hands_left==3 and fresh.view.discards_left==4 and fresh.view.chips>0)
     assert(send(fresh,'discard',{1}))
     local before=#requests
     G.GAME.current_round.discards_left=0
     assert(not send(fresh,'play',{2},2) and not pilot.plan())
-    local depleted=nextRequest(before,'hand')
-    assert(same(depleted.view.actions,{'play','reorder'}) and not send(depleted,'discard',{1}))
+    local depleted=nextRequest(before,'SELECTING_HAND')
+    assert(depleted.view.discards_left==0 and not send(depleted,'discard',{1}))
     shot('depleted')
     click(G.hand.cards[1])
 elseif mode=='HT' then
     local a,b=cards[1],cards[2]
     local n=#requests
     b:set_base(a.config.card)
-    local twins=nextRequest(n,'hand')
-    assert(a~=b and same(twins.view.areas.hand.cards[1],twins.view.areas.hand.cards[2]))
+    local twins=nextRequest(n,'SELECTING_HAND')
+    assert(a~=b and same(twins.view.hand[1],twins.view.hand[2]))
     assert(not send(req,'play',{2}) and send(twins,'discard',{1}))
     local plan=pilot.plan()
     check('twins',plan,0,0)
@@ -210,16 +217,12 @@ elseif mode=='HT' then
     check('original',plan,1,0,button)
     click(a)
     local fresh=analyze()
-    assert(not twins.view.orders and #fresh.view.orders==1)
-    local swap=fresh.view.orders[1]
-    assert(swap.area=='hand' and swap.round==twins.view.round and same(swap.order,{2,1,3,4,5,6,7,8}))
-    twins.view.orders=fresh.view.orders
     assert(same(fresh.view,twins.view) and send(fresh,'play',{1}))
     assert(pilot.plan().pick==b)
     n=#requests
     G.hand:remove_card(b); G.hand:emplace(b,'front')
     assert(not pilot.plan() and not send(fresh,'discard',{1},2))
-    local returned=nextRequest(n,'hand')
+    local returned=nextRequest(n,'SELECTING_HAND')
     note('returned IDs',b.ID,cards[1].ID)
     assert(cards[1]==b and same(returned.view,fresh.view) and not pilot.plan())
     assert(pilot.status=='指引失效，等待建议')
@@ -228,54 +231,57 @@ elseif mode=='HT' then
     click(b); check('new-target',pilot.plan(),1,0,G.buttons:get_UIE_by_ID('play_button'))
 elseif mode=='HV' then
     local a=cards[1]
+    -- The game marks a card it deals face down. A flip to the front clears it.
+    local function conceal(card) card:flip(); card.ability.wheel_flipped=true end
+    -- Trade faces with a card in the deck: the unseen cards stay the same.
+    local function trade(card)
+        local other=G.deck.cards[1]
+        local face=card.config.card
+        assert(face~=other.config.card)
+        card:set_base(other.config.card); other:set_base(face)
+    end
     assert(send(req,'discard',{1}))
     local n=#requests
-    a:flip()
-    local hidden=nextRequest(n,'hand')
+    conceal(a)
+    local hidden=nextRequest(n,'SELECTING_HAND')
     wait('face down',function() return a.sprite_facing=='back' end)
     assert(not send(req,'discard',{2},2) and not pilot.plan())
-    assert(same(hidden.view.areas.hand.cards[1],{unknown=true,selected=false}))
-    local original=a.config.card
-    a:set_base(cards[2].config.card)
-    assert(original~=a.config.card)
+    assert(same(hidden.view.hand[1],{unknown=true,highlighted=false,forced_selection=false}))
+    trade(a)
     local pair=analyze()
     assert(same(pair.view,hidden.view) and send(pair,'play',{1}))
     check('concealed',pilot.plan(),0,0)
     n=#requests
     a:flip()
-    local revealed=nextRequest(n,'hand')
+    local revealed=nextRequest(n,'SELECTING_HAND')
     assert(not send(pair,'play',{1},2) and not pilot.plan())
-    assert(same(revealed.view.areas.hand.cards[1],hidden.view.areas.hand.cards[2]))
+    assert(revealed.view.hand[1].rank==a.base.id and revealed.view.hand[1].suit==a.base.suit)
+    assert(not same(revealed.view.hand[1],req.view.hand[1]))
     assert(a.sprite_facing=='front' and a.VT.w==a.T.w)
     shot('revealed')
     n=#requests
-    a:flip()
-    local back=nextRequest(n,'hand')
+    conceal(a)
+    local back=nextRequest(n,'SELECTING_HAND')
     assert(a.sprite_facing=='back' and a.VT.w==a.T.w)
-    a:set_base(original)
     assert(same(hidden.view,back.view))
     n=#requests
     click(a)
-    local first=nextRequest(n,'hand')
-    assert(not send(back,'play',{1}) and same(first.view.areas.hand.cards[1],{unknown=true,selected=true}))
+    local first=nextRequest(n,'SELECTING_HAND')
+    assert(not send(back,'play',{1}) and same(first.view.hand[1],{unknown=true,highlighted=1,forced_selection=false}))
     assert(send(first,'discard',{1}))
     local fresh=submit(pilot.plan(),G.buttons:get_UIE_by_ID('discard_button'))
-    local entry=fresh.view.submissions[1]
-    assert(same(entry.cards,{{unknown=true,selected=true}}))
-    assert(a.area==G.discard)
-    a:set_base(G.hand.cards[2].config.card)
-    assert(a.config.card~=original)
+    assert(fresh.view.unseen.discarded==1 and #fresh.view.discard==0)
+    trade(a)
     local after=analyze()
     assert(same(fresh.view,after.view))
-    a:set_base(original)
-    entry.cards[1].unknown=false
+    fresh.view.hand[1].rank=99
     local again=analyze()
     assert(same(again.view,after.view))
     local played=G.hand.cards[2]
     n=#requests
-    played:flip()
-    local facedown=nextRequest(n,'hand')
-    assert(facedown.view.areas.hand.cards[2].unknown and send(facedown,'play',{2}))
+    conceal(played)
+    local facedown=nextRequest(n,'SELECTING_HAND')
+    assert(facedown.view.hand[2].unknown and send(facedown,'play',{2}))
     local action=pilot.plan()
     click(played)
     local update,seen=love.update,false
@@ -290,9 +296,8 @@ elseif mode=='HV' then
     local following=submit(action,G.buttons:get_UIE_by_ID('play_button'))
     love.update=update
     assert(seen)
-    local log=following.view.submissions
-    assert(#log==2 and same(log[1],after.view.submissions[1]) and log[2].kind=='play')
-    assert(log[2].cards[1].rank==again.view.areas.hand.cards[2].rank)
-    assert(following.view.hands==3 and following.view.discards==3)
-    shot('history')
+    local v=following.view
+    assert(v.unseen.discarded==1 and #v.discard==1 and gone(v,played.base.id,played.base.suit))
+    assert(v.hands_left==3 and v.discards_left==3)
+    shot('shown')
 else error('unknown hand case '..mode) end

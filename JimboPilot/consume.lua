@@ -1,29 +1,10 @@
-local cardView, revealed = ...
+local revealed,record = ...
 local effect = assert(SMODS.load_file('effect.lua'))()
 local consume, executor = {}, {}
 
 local function usage(key)
     local entry = G.GAME.consumeable_usage[key]
     return entry and entry.count or 0
-end
-
--- Only previously observed inventory uses belong in this run's history.
-local history
-function consume.track(log) history=log end
-local nativeUse = Card.use_consumeable
-function Card:use_consumeable(area,copier)
-    if not history or area~=G.consumeables or copier or not revealed(self) then
-        return nativeUse(self,area,copier)
-    end
-    local key = self.config.center.key
-    local entry = {kind='use',key=key,round=G.GAME.round,cards={}}
-    if self.ability.consumeable.max_highlighted or key=='c_aura' then
-        for i,target in ipairs(G.hand.highlighted) do entry.cards[i]=cardView(target) end
-    end
-    local before = usage(key)
-    local result = nativeUse(self,area,copier)
-    if usage(key)==before+1 then history[#history+1]=entry end
-    return result
 end
 
 function consume.capture(point)
@@ -76,32 +57,13 @@ function consume.current(point)
     return true
 end
 
-function consume.view(point,view)
-    if not point.uses then return end
-    local available = false
-    for i,item in ipairs(point.areas.consumeables) do
-        local info = point.uses[item]
-        if info and info.rule then
-            local rule = {}
-            for k,v in pairs(info.rule) do rule[k]=v end
-            view.areas.consumeables.cards[i].use = rule
-            available = true
-        end
-    end
-    if available then view.actions[#view.actions+1]='use' end
-end
-
 function consume.bind(point,suggestion)
     local slot = suggestion.item
     local item = point.uses and type(slot)=='number' and point.areas.consumeables[slot]
     local info = item and point.uses[item]
     if not info or not info.rule or suggestion.area~=nil and suggestion.area~=info.rule.area then return end
-    local targets,wanted = effect.bind(point,item,info.rule,suggestion.cards)
+    local targets,wanted,right = effect.bind(point,item,info.rule,suggestion.cards)
     if not targets then return end
-    local right
-    if info.rule.copyRight then
-        right = targets[suggestion.cards[1]>suggestion.cards[2] and 1 or 2]
-    end
     local name = localize{type='name_text',key=info.key,set=item.ability.set}
     return {kind='use',item=item,label='耗用'..name,targets=targets,wanted=wanted,marks={},
         warning=effect.warning(info.rule,#targets),right=right,executor=executor}
@@ -197,14 +159,7 @@ function executor.send(state,plan)
         card:click()
         return
     end
-    local item,inventory = plan.item,G.consumeables
-    local key = item.config.center.key
-    local before = usage(key)
-    G.FUNCS.use_card(plan.node)
-    -- Both side effects are synchronous in the supported build. A later
-    -- manual use of a duplicate can never complete this particular receipt.
-    local accepted = G.CONTROLLER.locks.use and item.area~=inventory and usage(key)==before+1
-    return function() return accepted and item.area~=inventory end
+    return record.commit(G.FUNCS.use_card,plan.node)
 end
 
 return consume

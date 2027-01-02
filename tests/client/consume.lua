@@ -44,8 +44,8 @@ local function click(card)
 end
 local function provider(view,reply)
     requests[#requests+1]={view=view,reply=reply}
-    note('request',#requests,view.phase,view.dollars)
-    save('request'..#requests..'.json',JSON.encode(view))
+    note('request',#requests,view.state,view.dollars)
+    save('request'..#requests..'.json',JimboPilot.page.encode(view))
 end
 local slots=(effect=='S' or effect=='H') and {1,2} or {}
 local function suggest(req,revision,cards,item)
@@ -110,13 +110,19 @@ local function instrument(item,executor)
         assert(inside and speed.ready() and love.window.hasFocus())
         gate.sends=gate.sends+1
         snapshot('dispatch',inside,(plan.cancel or plan.pick or plan.node).ID)
-        local receipt=send(state,plan)
-        if gate.usage then
-            G.GAME.consumeable_usage=gate.usage
-            gate.usage=nil
-            note('counter visible again',usage())
+        return send(state,plan)
+    end
+    if suite=='U' then
+        -- Withhold one observation only while the record looks for it, as
+        -- soon as the game returns. Preserve the native counter table.
+        local consume=Card.use_consumeable
+        function Card:use_consumeable(...)
+            local result=consume(self,...)
+            gate.usage=G.GAME.consumeable_usage
+            G.GAME.consumeable_usage={}
+            note('counter unavailable')
+            return result
         end
-        return receipt
     end
     function G.FUNCS.use_card(node,...)
         snapshot('native in',inside or 'window',node.ID,node.config.ref_table.ID,ids(G.hand.highlighted))
@@ -124,16 +130,14 @@ local function instrument(item,executor)
         assert(#G.hand.highlighted==#slots)
         for _,i in ipairs(slots) do assert(gate.original[i].highlighted) end
         local result=native(node,...)
+        if gate.usage then
+            G.GAME.consumeable_usage=gate.usage
+            gate.usage=nil
+            note('counter visible again',usage())
+        end
         snapshot('native out',G.CONTROLLER.locks.use)
         assert(item.area~=G.consumeables and usage()==1 and G.CONTROLLER.locks.use)
         gate.accepted=gate.accepted+1
-        if suite=='U' then
-            -- Withhold one observation only at the synchronous receipt check.
-            -- Preserve the native counter table and restore it before update.
-            gate.usage=G.GAME.consumeable_usage
-            G.GAME.consumeable_usage={}
-            note('counter unavailable')
-        end
         if gate.after then gate.after=nil; note('inject after'); step.stop() end
         return result
     end
@@ -235,11 +239,13 @@ local function guards(item,req)
     local original=a.config.card
     a:flip(); wait('back',function() return a.sprite_facing=='back' and speed.ready() end)
     local hidden=refresh()
-    a:set_base(b.config.card)
+    local other=G.deck.cards[1]
+    local face=other.config.card
+    a:set_base(face); other:set_base(original)
     local pair=refresh()
-    assert(a.config.card~=original and same(hidden.view,pair.view) and pair.view.areas.hand.cards[1].unknown)
+    assert(face~=original and same(hidden.view,pair.view) and pair.view.hand[1].unknown)
     note('hidden pair',#requests-1,#requests)
-    a:set_base(original); a:flip()
+    a:set_base(original); other:set_base(face); a:flip()
     wait('front',function() return a.sprite_facing=='front' and speed.ready() end)
     req=refresh(); assert(suggest(req))
     local old=authorize(3)
@@ -315,26 +321,29 @@ local function acorn()
     frames(12)
     assert(not item.highlighted and not joker.edition and joker.facing=='back' and joker.sprite_facing=='back')
     guide.setSource(provider); wait('first',function() return requests[1] end)
+    -- The page keeps what was known of the Joker, but not where it lies. A
+    -- suggestion still needs one that the player can see.
     local plain=requests[1].view
-    assert(plain.areas.jokers.cards[1].unknown and not plain.areas.consumeables.cards[1].use)
+    assert(same(plain.jokers,{{unknown=true}}) and plain.consumables[1].key==key and not suggest(requests[1]))
     shot('plain')
-    joker.edition={foil=true,key='e_foil'}
+    joker.edition={foil=true,key='e_foil',type='foil'}
     local foil=refresh()
-    note('hidden pair',same(plain,foil.view),joker.facing,joker.sprite_facing,item.highlighted)
-    assert(same(plain,foil.view) and not suggest(foil) and not step.start())
+    note('hidden pair',joker.facing,joker.sprite_facing,item.highlighted)
+    assert(same(plain.jokers,foil.view.jokers) and foil.view.hidden_jokers[1].edition=='foil')
+    assert(not suggest(foil) and not step.start())
     shot('foil')
     joker:flip()
     wait('revealed',function() return joker.sprite_facing=='front' and joker.VT.w==joker.T.w and speed.ready() end)
     local shown=refresh()
-    assert(shown.view.areas.jokers.cards[1].edition=='e_foil' and not shown.view.areas.consumeables.cards[1].use)
+    assert(shown.view.jokers[1].edition=='foil' and #shown.view.hidden_jokers==0)
     assert(not suggest(shown) and not item:can_use_consumeable())
     joker.edition=nil; frames(4)
     local allowed=refresh()
-    assert(allowed.view.areas.consumeables.cards[1].use and suggest(allowed))
+    assert(suggest(allowed))
     instrument(item,guide.plan().executor)
     click(item); gate.button=assert(guide.target()); shot('revealed')
     local old=authorize(0)
-    joker.edition={foil=true,key='e_foil'}
+    joker.edition={foil=true,key='e_foil',type='foil'}
     frames(4)
     assert(not item:can_use_consumeable() and not gate.button.config.button and not guide.target())
     gate.hold=nil; stopped(allowed,old)
@@ -378,7 +387,7 @@ local function shop()
     local item,initial=G.consumeables.cards[1],G.GAME.dollars
     guide.setSource(provider); wait('first',function() return requests[1] end)
     local req=requests[1]
-    assert(initial>=20 and req.view.phase=='shop' and not req.view.areas.hand and suggest(req))
+    assert(initial>=20 and req.view.state=='SHOP' and #req.view.hand==0 and suggest(req))
     instrument(item,guide.plan().executor)
     snapshot('initial'); shot('initial')
     local old=authorize(1); gate.button=assert(guide.target()); shot('ready')
@@ -397,9 +406,9 @@ local function shop()
         assert(gate.starts==2 and gate.sends==2 and gate.accepted==1)
         snapshot('no retry',guide.status); shot('unconfirmed')
     else
-        assert(#requests==2 and not step.pending and requests[2].view.dollars==initial+20)
-        local history=requests[2].view.submissions
-        assert(#history==2 and history[1].kind=='play' and history[2].kind=='use' and history[2].key==key)
+        local view=requests[2].view
+        assert(#requests==2 and not step.pending and view.dollars==initial+20)
+        assert(view.last_tarot_planet==key and view.consumeable_usage_total.tarot==1 and #view.consumables==0)
         snapshot('settled'); shot('settled')
     end
     input('click',G.shop:get_UIE_by_ID('next_round_button'))
@@ -412,14 +421,14 @@ local function protection(item,req)
     local protected=held[1]
     protected:set_eternal(true)
     local pair=refresh()
-    assert(not req.view.areas.jokers.cards[1].eternal and pair.view.areas.jokers.cards[1].eternal)
+    assert(not req.view.jokers[1].ability.eternal and pair.view.jokers[1].ability.eternal)
     assert(suggest(pair)); instrument(item,guide.plan().executor); shot('protected')
     local old=authorize(0)
     protected:set_eternal(false); frames(5)
     stopped(pair,old); assert(not guide.plan() and gate.sends==0)
     protected:flip(); wait('concealed',function() return protected.sprite_facing=='back' and speed.ready() end)
     local hidden=refresh(); protected:set_eternal(true)
-    assert(hidden.view.areas.jokers.cards[1].unknown and same(hidden.view,refresh().view))
+    assert(same(hidden.view.jokers[1],{unknown=true}) and same(hidden.view.jokers,refresh().view.jokers))
     note('hidden protection equal'); protected:flip()
     wait('revealed',function() return protected.sprite_facing=='front' and speed.ready() end)
     local original={unpack(held)}
@@ -463,16 +472,15 @@ local function run()
     input('click',G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'))
     wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
     frames(10)
-    assert(item.area==G.consumeables and guide.status=='未连接建议源')
+    assert(item.area==G.consumeables and guide.status=='未找到推理包')
     input('key','F9'); assert(not item.highlighted and usage()==0)
     guide.setSource(provider)
     wait('first',function() return requests[1] end)
     local req=requests[1]
-    local info=assert(req.view.areas.consumeables.cards[1].use)
+    assert(req.view.consumables[1].key==key)
     if gold then return protection(item,req) end
-    assert(info.min==(#slots>0 and 1 or 0) and info.max==({S=3,H=2,M=0})[effect])
-    assert(info.area==(#slots>0 and 'hand' or 'none') and not not info.remove==(effect=='H'))
-    assert(suggest(req))
+    assert(suggest(req) and #guide.plan().targets==#slots)
+    assert((guide.plan().warning=='永久移除 2 张手牌')==(effect=='H'))
     local initial,original,suits=G.GAME.dollars,{},{}
     for i,c in ipairs(G.hand.cards) do original[i],suits[c]=c,c.base.suit end
     gate.original=original
@@ -516,9 +524,8 @@ local function run()
     wait('settled',function() return speed.ready() and requests[#requests]~=req end)
     snapshot('settled',gate.accepted,sent)
     assert(not step.pending and usage()==1 and #G.consumeables.cards==0 and not guide.plan())
-    local history=requests[#requests].view.submissions
-    assert(#history==1 and history[1].kind=='use' and history[1].key==key and #history[1].cards==#slots)
-    for i=1,#slots do assert(history[1].cards[i].suit==suits[original[i]]) end
+    local view=requests[#requests].view
+    assert(view.last_tarot_planet==key and view.consumeable_usage_total.tarot==1 and #view.consumables==0)
     if suite=='R' then assert(not speed.override and not speed.pending) end
     assert(G.GAME.dollars==initial*(effect=='M' and 2 or 1))
     assert(#G.playing_cards==(effect=='H' and 50 or 52))

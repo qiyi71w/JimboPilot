@@ -20,10 +20,14 @@ function layout.save()
     layout.failed = not love.filesystem.write(file,value)
 end
 
-function layout.toggle(view,index)
-    local bits = layout.fields[view]
+-- The fields of a view with this one turned on or off.
+function layout.flip(bits,index)
     local value = bits:sub(index,index)=='1' and '0' or '1'
-    layout.fields[view] = bits:sub(1,index-1)..value..bits:sub(index+1)
+    return bits:sub(1,index-1)..value..bits:sub(index+1)
+end
+
+function layout.toggle(view,index)
+    layout.fields[view] = layout.flip(layout.fields[view],index)
     layout.save()
 end
 

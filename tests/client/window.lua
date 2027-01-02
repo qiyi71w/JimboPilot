@@ -36,7 +36,7 @@ local function step()
     if G.STAGE~=G.STAGES.RUN then return end
     local state = G.STATE
     if stage==4 and state==G.STATES.DRAW_TO_HAND then
-        click('4x',1135,443)
+        click('4x',1103,443)
     elseif stage==5 and speed.pending==4 then
         assert(speed.current()==2)
         love.graphics.captureScreenshot('pending.png')
@@ -64,7 +64,7 @@ local function step()
             click('discard',center(G.buttons:get_UIE_by_ID('discard_button')))
         elseif stage==6 and speed.override==4 then
             assert(card.area~=G.hand and G.GAME.current_round.discards_left==discards-1 and not speed.pending)
-            click('restore',1203,443)
+            click('restore',1150,443)
         elseif stage==7 and not speed.override then
             local captured = io.open(dir..'captured')
             if not captured then return end

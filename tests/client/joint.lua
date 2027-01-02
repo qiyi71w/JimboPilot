@@ -41,7 +41,7 @@ local function input(action,x,y,tx,ty)
         y=y or 0,toX=tx,toY=ty,hold=key and y or .1})
 end
 local buttons={expand={1232,234},start={1163,381},stop={1163,413},guide={1100,381},analyze={1220,381},
-    hide={1100,413},close={1220,413},show={1215,356},[1]={1093,445},[4]={1150,445}}
+    hide={1100,413},close={1220,413},show={1215,356},[1]={1083,445},[4]={1117,445}}
 local scale
 local function panel(id)
     local p=buttons[id]
@@ -50,8 +50,8 @@ end
 local requests={}
 local function source(view,reply)
     requests[#requests+1]=reply
-    save('request'..#requests..'.json',JSON.encode(view))
-    note('request',#requests,view.phase,view.hands,view.discards,view.score)
+    save('request'..#requests..'.json',JimboPilot.page.encode(view))
+    note('request',#requests,view.state,view.hands_left,view.discards_left,view.chips)
 end
 local function offer(kind,slots)
     local reply=requests[#requests]
@@ -285,6 +285,8 @@ local function settlement()
     local g,r=G.GAME,G.GAME.current_round
     note('settled',G.STATE,speed.current(),speed.pending,g.chips,r.hands_left,r.discards_left)
     assert(not step.pending and not speed.pending and speed.current()==(cut and 2 or switched and nextRate or rate))
+    -- The next request takes a second quiet frame.
+    assert(#requests==1); frames(1)
     assert(not oldReply{protocol=1,revision=2} and #requests==2)
     assert(g.round_scores.cards_played.amt==(discard and 0 or n) and g.round_scores.cards_discarded.amt==(discard and n or 0))
     if not cash then
@@ -471,9 +473,9 @@ local function run()
     input('click',G.blind_select_opts.small:get_UIE_by_ID('select_blind_button'))
     wait('hand',function() return G.STATE==G.STATES.SELECTING_HAND and speed.ready() end)
     frames(10)
-    assert(not guide.plan() and not step.status and guide.status=='未连接建议源')
+    assert(not guide.plan() and not step.status and guide.status=='未找到推理包')
     if suite=='Interrupt' then
-        panel('start'); panel('hide'); input('key','F9'); input('key','F10'); shot('no-source')
+        panel('start'); panel('hide'); input('key','F9'); input('key','F10'); shot('no-package')
         assert(not speed.override and #G.hand.highlighted==0 and step.status=='已停止')
         panel('show'); panel(rate)
     end
