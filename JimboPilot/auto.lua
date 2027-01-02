@@ -329,7 +329,7 @@ function auto.lines()
     if held.kind == 'unclear' and held.pending then return '结果已确认', '按 F7 继续' end
     local trouble, hint = guidance.trouble()
     if trouble then return held.why, hint or trouble end
-    if held.kind == 'none' and guidance.stuck() then
+    if (held.kind == 'none' or held.kind == 'player' and guidance.hint) and guidance.stuck() then
         return held.why, guidance.hint and guidance.hint..'，再按 F7 继续' or '手动走这一步，再按 F7'
     end
     return held.why, '按 F7 继续'

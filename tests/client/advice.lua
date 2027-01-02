@@ -29,6 +29,13 @@ local function shot(label)
     love.graphics.captureScreenshot(label..'.png'); frames(3)
     longest=kept
 end
+-- Whether the next picture has these words.
+local function says(words)
+    local native,found=love.graphics.print,false
+    function love.graphics.print(line,...) found=found or tostring(line):find(words,1,true)~=nil; return native(line,...) end
+    frames(1); love.graphics.print=native
+    return found
+end
 local center,send=assert(loadfile(os.getenv('HOME')..'/probe/window_input.lua'))(save,wait,frames)
 -- A pack's button lies behind its card. Only its lower edge can be hit.
 local function edge(node)
@@ -637,8 +644,28 @@ function cases.Empty()
     local spent,asksSent=submitted,count.page
     assert(not guide.plan() and not guide.target()); input('key','F9'); frames(60)
     assert(submitted==spent and count.page==asksSent and G.booster_pack,'a skip was made up')
+    -- Paused by the player. Both keys come within one frame, so that full auto does nothing between them.
+    local auto=JimboPilot.auto
+    for _,k in ipairs({'f6','f7'}) do love.keypressed(k,k,false); love.keyreleased(k,k) end
+    assert(auto.on() and not auto.running())
+    wait('answered once more',function() return count.page>asksSent and guide.reason end,60); asksSent=count.page
+    local function paused(label,hint)
+        wait(label,function() return guide.hint==hint end,10)
+        local function look(name) assert(says('已暂停') and says(hint..'，再按 F7 继续'),name..' does not tell both'); shot(name) end
+        look(label)
+        input('key','F1'); look(label..'-full'); input('key','F1')
+        input('key','F2'); look(label..'-hidden'); input('key','F2')
+    end
+    paused('paused','可以跳过卡包')
+    -- The game takes the button away for a while.
+    local can=G.FUNCS.can_skip_booster
+    function G.FUNCS.can_skip_booster(e) can(e); e.config.button=nil end
+    paused('paused-locked','现在不能跳过卡包')
+    G.FUNCS.can_skip_booster=can
+    wait('may skip again',function() return guide.hint=='可以跳过卡包' end,10); frames(60)
+    assert(submitted==spent and count.page==asksSent and G.booster_pack and not auto.running(),'the pause did not last')
     press(button(G.booster_pack,'skip_booster'),function() return submitted>spent end); onward(asksSent)
-    assert(G.STATE==G.STATES.SHOP and advised()); shot('back')
+    assert(G.STATE==G.STATES.SHOP and advised() and not auto.running()); shot('back')
 end
 
 -- The real package makes room for a better joker: one sale, then the new table.
