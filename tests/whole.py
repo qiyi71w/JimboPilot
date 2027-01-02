@@ -309,6 +309,12 @@ def whole(kind, runs):
     """Whether these are all the runs that count, and no others."""
     if len({run.resolve() for run in runs}) != len(runs):
         yield 'the same client twice'
+    # Another start of the same version proves nothing about this one.
+    batches = Counter(run.resolve().parent for run in runs)
+    batch = batches.most_common(1)[0][0]
+    for run in runs:
+        if run.resolve().parent != batch:
+            yield f'{run} is from another batch than {batch}'
     modes = [(trial(run)['route'], trial(run)['mode']) for run in runs]
     wanted = ('Z', 'Gold' if kind == 'single' else 'Long')
     if set(modes) != {wanted}:

@@ -285,11 +285,11 @@ class Alone(unittest.TestCase):
 
 
 class Together(unittest.TestCase):
-    def faults(self, clients, kind='series', again=False, mod='the mod'):
+    def faults(self, clients, kind='series', again=False, mod='the mod', strangers=()):
         with TemporaryDirectory() as root:
             runs = []
             for i, client in enumerate(clients):
-                run = Path(root, f'client{i}')
+                run = Path(root, 'another' if i in strangers else 'batch', f'client{i}')
                 client.write(run)
                 runs.append(run)
             own = Path(root, 'own/JimboPilot')
@@ -345,6 +345,14 @@ class Together(unittest.TestCase):
         self.bad('not three clients', self.gold('won', 'lost'), 'single')
         self.bad('not three clients', self.gold('won', 'lost', 'lost', 'lost'), 'single')
         self.bad("not ('Z', 'Gold')", self.gold('won', 'lost') + self.gold('won', mode='Long'), 'single')
+
+    def test_a_client_of_another_batch(self):
+        for clients, kind in ((self.long(5, 5, 5), 'series'), (self.long(3, 3, 3, 3, 3), 'series'), (self.gold('won', 'lost', 'lost'), 'single')):
+            for i in range(len(clients)):
+                with self.subTest(kind=kind, clients=len(clients), stranger=i):
+                    found, code = self.faults(clients, kind, strangers=[i])
+                    self.assertRegex(found, rf'^\S+/another/client{i} is from another batch than \S+/batch$')
+                    self.assertTrue(code)
 
     def test_one_client_failed(self):
         clients = self.long(5, 5, 5)
