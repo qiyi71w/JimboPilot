@@ -499,8 +499,8 @@ end
 function cases.Link()
     service.onFault(noteFault)
     local function look(label,on)
-        assert(says('已连接')==on and (not on or says('已连接 '..service.identity.package)),label..' tells of another connection')
         shot(label)
+        assert(says('已连接')==on and (not on or says('已连接 '..service.identity.package)),label..' tells of another connection')
     end
     local function open() input('key','F1'); tab(91) end
     for _,stake in ipairs({8,1}) do
@@ -672,7 +672,7 @@ function cases.Empty()
     wait('answered once more',function() return count.page>asksSent and guide.reason end,60); asksSent=count.page
     local function paused(label,hint)
         wait(label,function() return guide.hint==hint end,10)
-        local function look(name) assert(says('已暂停') and says(hint..'，再按 F7 继续'),name..' does not tell both'); shot(name) end
+        local function look(name) shot(name); assert(says('已暂停') and says(hint..'，再按 F7 继续'),name..' does not tell both') end
         look(label)
         input('key','F1'); look(label..'-full'); input('key','F1')
         input('key','F2'); look(label..'-hidden'); input('key','F2')
