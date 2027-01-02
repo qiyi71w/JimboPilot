@@ -505,15 +505,18 @@ function cases.Link()
     local function open() input('key','F1'); tab(91) end
     for _,stake in ipairs({8,1}) do
         run(stake); open()
-        if not connected() then look('starting-'..stake,false) end
         wait('connected',connected,95); assert(advised()); look('connected-'..stake,true)
         input('key','F1'); look('compact-'..stake,false); open()
-        local n=breaks('on stake '..stake,true); look('restarting-'..stake,false)
-        wait('restarted',connected,95); onward(n); assert(advised()); look('restarted-'..stake,true)
-        if stake==8 then input('key','F1'); G.FUNCS.go_to_menu(); menu() end
+        for i=1,2 do
+            local n=breaks('on stake '..stake,true); look('restarting-'..stake..'-'..i,false)
+            wait('restarted',connected,95); onward(n); assert(advised()); look('restarted-'..stake..'-'..i,true)
+        end
+        local n=breaks('for good',true); frames(2); assert(service.stopped); look('stopped-'..stake,false)
+        -- Nothing is left of the failure then, as when it starts for the first time.
+        input('key','F4'); assert(service.state=='starting' and guide.status=='正在启动推理包'); look('starting-'..stake,false)
+        wait('retried',connected,95); onward(n); assert(advised()); look('retried-'..stake,true)
+        input('key','F1'); G.FUNCS.go_to_menu(); menu()
     end
-    local n=breaks('for good',true); frames(2); assert(service.stopped); look('stopped',false)
-    input('key','F4'); wait('retried',connected,95); onward(n); assert(advised()); look('retried',true)
 end
 
 local function hang(asking)
