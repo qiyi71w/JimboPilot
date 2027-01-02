@@ -599,7 +599,7 @@ local function terms()
     input('F1')
     if gold then
         local u=love.graphics.getWidth()/1280
-        input(1191*u,514*u); input(1115*u,381*u); input(1115*u,445*u)
+        input(1215*u,514*u); input(1115*u,381*u); input(1115*u,445*u)
         shot('running-no-record'); input(1115*u,445*u); shot('running-record')
     end
     input('F1')
